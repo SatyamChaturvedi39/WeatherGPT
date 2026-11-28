@@ -32,18 +32,34 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * r * math.asin(math.sqrt(a))
 
 
-# Dry-road average speeds (km/h) by mode, (urban, intercity); same as the route corridor
+# Empirical road-network circuity factors over straight-line Haversine distance
+URBAN_CIRCUITY_FACTOR = 1.40      # Intra-city arterial / ring-road routing (< 35 km straight-line)
+INTERCITY_CIRCUITY_FACTOR = 1.20  # Inter-city highway routing (>= 35 km straight-line)
+URBAN_ROAD_THRESHOLD_KM = 45.0
+
+# Realistic door-to-door average speeds (km/h) by mode: (urban congestion, intercity highway)
 MODE_SPEEDS = {
-    "two_wheeler": (24.0, 65.0),
-    "auto_cab": (20.0, 70.0),
-    "pedestrian": (4.8, 4.8),
-    "four_wheeler": (22.0, 75.0),
+    "two_wheeler": (18.0, 50.0),
+    "auto_cab": (15.5, 52.0),
+    "pedestrian": (4.5, 4.5),
+    "four_wheeler": (16.0, 58.0),
 }
 
 
-def travel_minutes(distance_km: float, mode: str) -> float:
+def road_distance_km(straight_km: float) -> float:
+    """Convert straight-line Haversine km to estimated road distance using urban/intercity circuity."""
+    factor = URBAN_CIRCUITY_FACTOR if straight_km < 35.0 else INTERCITY_CIRCUITY_FACTOR
+    return straight_km * factor
+
+
+def mode_speed_kmh(distance_km: float, mode: str) -> float:
+    """Return realistic average door-to-door speed (km/h) for a road distance and transit mode."""
     urban, intercity = MODE_SPEEDS.get(mode, MODE_SPEEDS["four_wheeler"])
-    speed = urban if distance_km < 35.0 else intercity
+    return urban if distance_km < URBAN_ROAD_THRESHOLD_KM else intercity
+
+
+def travel_minutes(distance_km: float, mode: str) -> float:
+    speed = mode_speed_kmh(distance_km, mode)
     return max(5.0, distance_km / speed * 60.0)
 
 

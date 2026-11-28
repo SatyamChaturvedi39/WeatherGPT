@@ -4,7 +4,13 @@ import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, X
 import { Card } from '../ui/Card';
 import { Skeleton } from '../ui/Skeleton';
 import { useForecastVerification } from '../../hooks/useWeather';
-import { formatNumber } from '../../lib/formatters';
+import {
+  formatNumber,
+  tempSymbol,
+  toTempDelta,
+  toTempValue,
+  type TempUnit,
+} from '../../lib/formatters';
 import type { VerificationModelStats } from '../../types/extra';
 
 const MODEL_LABEL: Record<string, string> = {
@@ -27,21 +33,59 @@ const MODEL_COLOR: Record<string, string> = {
 
 const pct = (v: number | null) => (v == null ? '—' : `${Math.round(v * 100)}%`);
 
-const signed = (v: number | null) => (v == null ? '—' : `${v > 0 ? '+' : ''}${formatNumber(v, 2)}`);
+const signed = (v: number | null, unit: TempUnit) => {
+  if (v == null) return '—';
+  const d = toTempDelta(v, unit);
+  return `${d > 0 ? '+' : ''}${formatNumber(d, 2)}`;
+};
 
-export const ForecastVerificationCard: React.FC = () => {
+interface ForecastVerificationCardProps {
+  temperatureUnit?: TempUnit;
+}
+
+export const ForecastVerificationCard: React.FC<ForecastVerificationCardProps> = ({
+  temperatureUnit = 'celsius',
+}) => {
   const { data, isLoading, isError } = useForecastVerification();
+  const unitSym = tempSymbol(temperatureUnit);
+  const convOpt = (val: number | null | undefined) =>
+    val == null ? null : Number(toTempValue(val, temperatureUnit).toFixed(2));
   const verified = data?.models.reduce((n, m) => Math.max(n, m.n), 0) ?? 0;
   const best = data?.models
     .filter((m): m is VerificationModelStats & { mae: number } => m.mae != null)
     .sort((a, b) => a.mae - b.mae)[0];
-  const chart = (data?.recent ?? []).map((r) => ({
-    time: new Date(r.target_time * 1000).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit' }),
-    actual: r.actual,
-    xgboost_blend: r.xgboost_blend ?? null,
-    persistence: r.persistence ?? null,
-    open_meteo_nwp: r.open_meteo_nwp ?? null,
-  }));
+  const byTargetTs = new Map<
+    number,
+    {
+      ts: number;
+      label: string;
+      actual: number | null;
+      xgboost_blend: number | null;
+      persistence: number | null;
+      open_meteo_nwp: number | null;
+    }
+  >();
+  for (const r of data?.recent ?? []) {
+    const ts = r.target_time * 1000;
+    byTargetTs.set(ts, {
+      ts,
+      label: new Date(ts).toLocaleString(undefined, {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+      actual: convOpt(r.actual),
+      xgboost_blend: convOpt(r.xgboost_blend),
+      persistence: convOpt(r.persistence),
+      open_meteo_nwp: convOpt(r.open_meteo_nwp),
+    });
+  }
+  const chart = Array.from(byTargetTs.values()).sort((a, b) => a.ts - b.ts);
+  const tickStep = Math.max(1, Math.ceil(chart.length / 5));
+  const chartTicks = Array.from(
+    new Set(chart.filter((_, idx) => idx % tickStep === 0 || idx === chart.length - 1).map((c) => c.ts)),
+  );
 
   return (
     <Card
@@ -62,7 +106,7 @@ export const ForecastVerificationCard: React.FC = () => {
             best && (
               <p className="text-sm text-text-secondary">
                 Most accurate so far: <strong className="text-text-primary">{MODEL_LABEL[best.model] ?? best.model}</strong>{' '}
-                ({formatNumber(best.mae, 2)} °C mean error over {best.n} forecasts).
+                ({formatNumber(toTempDelta(best.mae, temperatureUnit), 2)} {unitSym} mean error over {best.n} forecasts).
               </p>
             )
           )}
@@ -73,9 +117,9 @@ export const ForecastVerificationCard: React.FC = () => {
                 <tr>
                   <th className="py-2.5 px-5">Model</th>
                   <th className="py-2.5 px-5 tabular-nums">Verified</th>
-                  <th className="py-2.5 px-5 tabular-nums">MAE (°C)</th>
-                  <th className="py-2.5 px-5 tabular-nums">RMSE (°C)</th>
-                  <th className="py-2.5 px-5 tabular-nums">Bias (°C)</th>
+                  <th className="py-2.5 px-5 tabular-nums">MAE ({unitSym})</th>
+                  <th className="py-2.5 px-5 tabular-nums">RMSE ({unitSym})</th>
+                  <th className="py-2.5 px-5 tabular-nums">Bias ({unitSym})</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-subtle text-text-primary">
@@ -86,9 +130,9 @@ export const ForecastVerificationCard: React.FC = () => {
                       {MODEL_LABEL[m.model] ?? m.model}
                     </td>
                     <td className="py-2.5 px-5 font-mono tabular-nums">{m.n}</td>
-                    <td className="py-2.5 px-5 font-mono tabular-nums">{m.mae == null ? '—' : formatNumber(m.mae, 2)}</td>
-                    <td className="py-2.5 px-5 font-mono tabular-nums">{m.rmse == null ? '—' : formatNumber(m.rmse, 2)}</td>
-                    <td className="py-2.5 px-5 font-mono tabular-nums">{signed(m.bias)}</td>
+                    <td className="py-2.5 px-5 font-mono tabular-nums">{m.mae == null ? '—' : formatNumber(toTempDelta(m.mae, temperatureUnit), 2)}</td>
+                    <td className="py-2.5 px-5 font-mono tabular-nums">{m.rmse == null ? '—' : formatNumber(toTempDelta(m.rmse, temperatureUnit), 2)}</td>
+                    <td className="py-2.5 px-5 font-mono tabular-nums">{signed(m.bias, temperatureUnit)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -96,19 +140,58 @@ export const ForecastVerificationCard: React.FC = () => {
           </div>
 
           {chart.length > 1 && (
-            <ResponsiveContainer width="100%" height={220}>
-              <LineChart data={chart} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
-                <CartesianGrid stroke="var(--color-border-subtle)" strokeDasharray="3 4" vertical={false} />
-                <XAxis dataKey="time" tick={{ fontSize: 10, fill: 'var(--color-text-muted)' }} minTickGap={24} />
-                <YAxis tick={{ fontSize: 11, fill: 'var(--color-text-muted)' }} unit="°" domain={['auto', 'auto']} />
-                <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Line dataKey="actual" name="Actual" stroke="var(--color-text-primary)" strokeWidth={2} dot={false} />
-                {(['xgboost_blend', 'open_meteo_nwp', 'persistence'] as const).map((k) => (
-                  <Line key={k} dataKey={k} name={MODEL_LABEL[k]} stroke={MODEL_COLOR[k]} strokeWidth={1.5} dot={false} strokeDasharray={k === 'persistence' ? '4 3' : undefined} connectNulls />
-                ))}
-              </LineChart>
-            </ResponsiveContainer>
+            <div className="h-56 w-full min-w-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={chart} margin={{ top: 10, right: 38, bottom: 4, left: -4 }}>
+                  <CartesianGrid stroke="var(--color-border-subtle)" strokeDasharray="3 4" vertical={false} />
+                  <XAxis
+                    dataKey="ts"
+                    type="number"
+                    scale="time"
+                    domain={['dataMin', 'dataMax']}
+                    ticks={chartTicks}
+                    tickFormatter={(ms) =>
+                      new Date(Number(ms)).toLocaleString(undefined, {
+                        day: 'numeric',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    }
+                    tick={{ fontSize: 10, fill: 'var(--color-text-muted)' }}
+                    padding={{ left: 28, right: 28 }}
+                    minTickGap={36}
+                  />
+                  <YAxis tick={{ fontSize: 11, fill: 'var(--color-text-muted)' }} unit={unitSym} domain={['auto', 'auto']} />
+                  <Tooltip
+                    contentStyle={{ fontSize: 12, borderRadius: 8 }}
+                    labelFormatter={(_label, payload) => payload?.[0]?.payload?.label ?? ''}
+                  />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Line
+                    dataKey="actual"
+                    name="Actual"
+                    stroke="#0f766e"
+                    strokeWidth={2.25}
+                    dot={{ r: 3 }}
+                    isAnimationActive={false}
+                  />
+                  {(['xgboost_blend', 'open_meteo_nwp', 'persistence'] as const).map((k) => (
+                    <Line
+                      key={k}
+                      dataKey={k}
+                      name={MODEL_LABEL[k]}
+                      stroke={MODEL_COLOR[k]}
+                      strokeWidth={1.75}
+                      dot={{ r: 2.5 }}
+                      strokeDasharray={k === 'persistence' ? '4 3' : undefined}
+                      connectNulls
+                      isAnimationActive={false}
+                    />
+                  ))}
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
           )}
 
           <div className="space-y-2 border-t border-border-subtle pt-4">

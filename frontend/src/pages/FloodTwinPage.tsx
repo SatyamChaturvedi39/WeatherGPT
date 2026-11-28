@@ -251,7 +251,7 @@ export const FloodTwinPage: React.FC = () => {
             <div className="space-y-4">
               <div className="flex flex-wrap gap-2">
                 <Badge variant={LEVEL_VARIANT[selPoint.level]}>{selPoint.level} at +{h}h</Badge>
-                <Badge variant="neutral">Drainage class: {sel.vulnerability}</Badge>
+                <Badge variant="neutral">Vulnerability: {sel.vulnerability}</Badge>
                 {sel.correction.n_reports > 0 && <Badge variant="info">Crowd-corrected · {sel.correction.n_reports} reports</Badge>}
               </div>
               {sel.correction.n_reports > 0 && selPoint.p_waterlog_uncorrected !== undefined && (
@@ -305,7 +305,7 @@ export const FloodTwinPage: React.FC = () => {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="text-sm font-medium text-text-primary">{z.name}</div>
-                    <div className="text-2xs text-text-muted">{z.vulnerability} drainage</div>
+                    <div className="text-2xs text-text-muted">Vulnerability: {z.vulnerability}</div>
                   </div>
                   <Badge size="sm" variant={LEVEL_VARIANT[t.level]}>{t.level}</Badge>
                 </div>

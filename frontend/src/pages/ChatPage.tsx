@@ -5,25 +5,20 @@ import { ChatMessage } from '../types';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { PageHeader } from '../components/layout/PageHeader';
+import { ChatMarkdown } from '../components/chat/ChatMarkdown';
 
 interface ChatPageProps {
   location: { name: string; lat: number; lon: number };
   activity: string;
 }
 
-/** Render **bold** spans from model replies; everything else stays plain text. */
-function renderInlineMarkdown(text: string): React.ReactNode[] {
-  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
-    part.startsWith('**') && part.endsWith('**') && part.length > 4 ? <strong key={i}>{part.slice(2, -2)}</strong> : part
-  );
-}
-
 export const ChatPage: React.FC<ChatPageProps> = ({ location, activity }) => {
+  const prettyActivity = activity.replace(/_/g, ' ');
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'initial',
       sender: 'assistant',
-      text: `Hello! I am WeatherGPT, grounded strictly in verified meteorological data for ${location.name}. Ask me about rain probabilities, outdoor conditions for ${activity}, or temperature trajectories.`,
+      text: `Hello! I am **WeatherGPT**, grounded in live meteorological telemetry for **${location.name}**. Ask me about local rain, **commute raincoat advice** (e.g. *Whitefield to HSR at 5pm*), **flight disruption risks**, or **${prettyActivity}** conditions.`,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     },
   ]);
@@ -33,9 +28,9 @@ export const ChatPage: React.FC<ChatPageProps> = ({ location, activity }) => {
 
   const suggestedQuestions = [
     `Will it rain today in ${location.name}?`,
-    `Is it safe for outdoor ${activity} this afternoon?`,
-    `What will the temperature be tonight?`,
-    `How strong will the winds get?`,
+    `From Whitefield to HSR Layout will I need a raincoat on scooter at 5pm?`,
+    `Flight cancellation risk from Bengaluru to Delhi`,
+    `Is it safe for outdoor ${prettyActivity} this afternoon?`,
   ];
 
   const scrollToBottom = () => {
@@ -69,6 +64,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({ location, activity }) => {
         lon: location.lon,
         activity,
         location_name: location.name,
+        history: messages.slice(-6).map((m) => ({ role: m.sender, content: m.text })),
       });
 
       const assistantMsg: ChatMessage = {
@@ -123,13 +119,17 @@ export const ChatPage: React.FC<ChatPageProps> = ({ location, activity }) => {
               )}
 
               <div
-                className={`max-w-[85%] sm:max-w-[75%] p-3.5 rounded-card text-xs leading-relaxed ${
+                className={`max-w-[90%] sm:max-w-[82%] p-3.5 rounded-card text-xs leading-relaxed ${
                   msg.sender === 'user'
                     ? 'bg-accent text-accent-fg'
                     : 'bg-app-subtle border border-border-subtle text-text-primary'
                 }`}
               >
-                <p className="whitespace-pre-line">{renderInlineMarkdown(msg.text)}</p>
+                {msg.sender === 'user' ? (
+                  <p className="whitespace-pre-line">{msg.text}</p>
+                ) : (
+                  <ChatMarkdown content={msg.text} />
+                )}
 
                 {/* Source chips & confidence */}
                 {msg.sender === 'assistant' && (
@@ -185,7 +185,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({ location, activity }) => {
         </div>
 
         {/* Suggested Prompts */}
-        <div className="px-4 py-2 border-t border-border-subtle bg-app-subtle/40 flex items-center gap-1.5 overflow-x-auto text-xs">
+        <div className="px-4 py-2 border-t border-border-subtle bg-app-subtle/40 flex flex-wrap items-center gap-1.5 text-xs">
           <span className="text-2xs text-text-muted shrink-0 mr-1">Suggested:</span>
           {suggestedQuestions.map((q, idx) => (
             <button

@@ -47,5 +47,10 @@ def test_ties_break_to_earliest():
 
 
 def test_travel_minutes_by_mode():
-    assert round(departure.travel_minutes(12.0, "two_wheeler")) == 30
+    assert round(departure.travel_minutes(12.0, "two_wheeler")) == 40
     assert departure.travel_minutes(1.0, "four_wheeler") == 5.0  # floor
+
+
+def test_road_distance_circuity():
+    assert round(departure.road_distance_km(10.0), 1) == 14.0
+    assert round(departure.road_distance_km(100.0), 1) == 120.0

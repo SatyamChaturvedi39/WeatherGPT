@@ -6,11 +6,16 @@ import { StatTile } from '../components/ui/StatTile';
 import { Badge } from '../components/ui/Badge';
 import { ErrorState } from '../components/ui/ErrorState';
 import { PageHeader } from '../components/layout/PageHeader';
-import { formatNumber } from '../lib/formatters';
+import { formatNumber, tempSymbol, toTempDelta, type TempUnit } from '../lib/formatters';
 import { ForecastVerificationCard } from '../components/admin/ForecastVerificationCard';
 
-export const AdminPage: React.FC = () => {
+interface AdminPageProps {
+  temperatureUnit?: TempUnit;
+}
+
+export const AdminPage: React.FC<AdminPageProps> = ({ temperatureUnit = 'celsius' }) => {
   const { data: admin, isLoading, isError, refetch } = useAdminStatus();
+  const unitSym = tempSymbol(temperatureUnit);
 
   if (isError) {
     return (
@@ -43,17 +48,24 @@ export const AdminPage: React.FC = () => {
               variant={isHealthy ? 'success' : isDegraded ? 'risk-moderate' : 'risk-high'}
               size="sm"
             >
-              {admin?.pipeline_health.status || 'unknown'}
+              {admin?.pipeline_health.open_meteo_reachable
+                ? (admin.pipeline_health.database_connected ? 'healthy' : 'local sqlite')
+                : (admin?.pipeline_health.status || 'unknown')}
             </Badge>
           </div>
           <div className="text-stat font-semibold tracking-tight text-text-primary">
-            {admin?.pipeline_health.database_connected ? 'Connected' : 'Offline'}
+            {admin?.pipeline_health.database_connected
+              ? 'PG Connected'
+              : admin?.pipeline_health.open_meteo_reachable
+              ? 'SQLite Active'
+              : 'Offline'}
           </div>
           <div className="text-2xs text-text-muted mt-1">
             Open-Meteo:{' '}
             <strong className={admin?.pipeline_health.open_meteo_reachable ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}>
               {admin?.pipeline_health.open_meteo_reachable ? 'Reachable' : 'Unreachable'}
             </strong>
+            {!admin?.pipeline_health.database_connected && ' · Postgres optional'}
           </div>
         </div>
 
@@ -88,14 +100,14 @@ export const AdminPage: React.FC = () => {
         />
       </div>
 
-      <ForecastVerificationCard />
+      <ForecastVerificationCard temperatureUnit={temperatureUnit} />
 
       {/* Model Benchmark Performance Table */}
       <Card
         title="Model Benchmark & Evaluation Metrics"
         subtitle="Out-of-sample time-based cross-validation metrics across forecast horizons."
         headerAction={
-          <span className="text-2xs font-mono text-text-muted">Target: temperature_2m (°C)</span>
+          <span className="text-2xs font-mono text-text-muted">Target: temperature_2m ({unitSym})</span>
         }
       >
         <div className="overflow-x-auto -mx-5 -mb-5 mt-2">
@@ -104,8 +116,8 @@ export const AdminPage: React.FC = () => {
               <tr>
                 <th className="py-2.5 px-5">Model Architecture</th>
                 <th className="py-2.5 px-5">Horizon</th>
-                <th className="py-2.5 px-5 tabular-nums">MAE (°C)</th>
-                <th className="py-2.5 px-5 tabular-nums">RMSE (°C)</th>
+                <th className="py-2.5 px-5 tabular-nums">MAE ({unitSym})</th>
+                <th className="py-2.5 px-5 tabular-nums">RMSE ({unitSym})</th>
                 <th className="py-2.5 px-5 tabular-nums">CRPS</th>
                 <th className="py-2.5 px-5">Relative Gain</th>
               </tr>
@@ -121,10 +133,10 @@ export const AdminPage: React.FC = () => {
                       +{h.horizon_hours}h
                     </td>
                     <td className="py-2.5 px-5 font-mono tabular-nums text-text-secondary">
-                      {formatNumber(h.mae, 2)}
+                      {formatNumber(toTempDelta(h.mae, temperatureUnit), 2)}
                     </td>
                     <td className="py-2.5 px-5 font-mono tabular-nums text-text-secondary">
-                      {formatNumber(h.rmse, 2)}
+                      {formatNumber(toTempDelta(h.rmse, temperatureUnit), 2)}
                     </td>
                     <td className="py-2.5 px-5 font-mono tabular-nums text-text-muted">
                       {h.crps !== undefined && h.crps !== null ? formatNumber(h.crps, 2) : '—'}

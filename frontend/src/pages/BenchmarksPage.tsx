@@ -72,40 +72,41 @@ export const BenchmarksPage: React.FC = () => {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-12">
-        <Card className="lg:col-span-7" title="Temperature MAE by horizon" subtitle="Lower is better (°C)">
+        <Card className="lg:col-span-7 min-w-0" title="Temperature MAE by horizon" subtitle="Lower is better (°C)">
           {isLoading ? (
             <Skeleton className="h-64 w-full" />
           ) : (
-            <div className="h-64">
+            <div className="h-64 w-full min-w-0">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={temp} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                <BarChart data={temp} margin={{ top: 10, right: 16, left: -8, bottom: 4 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-subtle)" vertical={false} />
                   <XAxis dataKey="horizon" {...axis} />
                   <YAxis {...axis} />
                   <RechartsTooltip {...tooltipStyle} cursor={{ fill: 'var(--color-bg-subtle)' }} />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Bar dataKey="persistence_mae" name="Persistence" fill="#cbd5e1" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="climatology_mae" name="Climatology" fill="#93c5fd" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="xgboost_mae" name="XGBoost" fill="#3563f0" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="persistence_mae" name="Persistence" fill="#cbd5e1" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                  <Bar dataKey="climatology_mae" name="Climatology" fill="#93c5fd" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                  <Bar dataKey="xgboost_mae" name="XGBoost" fill="#3563f0" radius={[4, 4, 0, 0]} isAnimationActive={false} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           )}
         </Card>
 
-        <Card className="lg:col-span-5" title="Quantile calibration" subtitle="Empirical vs nominal coverage — closer to the diagonal is better">
+        <Card className="lg:col-span-5 min-w-0" title="Quantile calibration" subtitle="Empirical vs nominal coverage — closer to the diagonal is better">
           {isLoading ? (
             <Skeleton className="h-64 w-full" />
           ) : (
-            <div className="h-64">
+            <div className="h-64 w-full min-w-0">
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={calib} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                <LineChart data={calib} margin={{ top: 10, right: 18, left: -8, bottom: 4 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-subtle)" />
-                  <XAxis dataKey="nominal" {...axis} type="number" domain={[0, 1]} />
-                  <YAxis {...axis} domain={[0, 1]} />
+                  <XAxis dataKey="nominal" {...axis} type="number" domain={[0, 1]} ticks={[0, 0.25, 0.5, 0.75, 1]} />
+                  <YAxis {...axis} domain={[0, 1]} ticks={[0, 0.25, 0.5, 0.75, 1]} />
                   <RechartsTooltip {...tooltipStyle} />
-                  <Line dataKey="ideal" name="Ideal" stroke="var(--color-text-muted)" strokeDasharray="4 4" dot={false} />
-                  <Line dataKey="empirical" name="Empirical" stroke="#3563f0" strokeWidth={2} dot={{ r: 3 }} />
+                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  <Line dataKey="ideal" name="Ideal" stroke="var(--color-text-muted)" strokeDasharray="4 4" dot={false} isAnimationActive={false} />
+                  <Line dataKey="empirical" name="Empirical" stroke="#3563f0" strokeWidth={2} dot={{ r: 3.5 }} isAnimationActive={false} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -166,7 +167,7 @@ export const BenchmarksPage: React.FC = () => {
         </Card>
       </div>
 
-      <Card title="Feature ablation study" subtitle="How each feature layer changes MAE">
+      <Card title="Feature ablation study" subtitle="How each feature layer reduces T+1h/T+6h error while showing the T+24h error delta vs Layer 1">
         {isLoading ? (
           <Skeleton className="h-32 w-full" />
         ) : (
@@ -190,7 +191,7 @@ export const BenchmarksPage: React.FC = () => {
                     <td className="py-2 pr-3 text-right text-text-secondary">{fmt(a.mae_1h)}</td>
                     <td className="py-2 pr-3 text-right text-text-secondary">{fmt(a.mae_6h)}</td>
                     <td className="py-2 pr-3 text-right text-text-secondary">{fmt(a.mae_24h)}</td>
-                    <td className="py-2"><Badge size="sm">{a.improvement}</Badge></td>
+                    <td className="py-2"><Badge size="sm" variant={a.improvement.startsWith('+') ? 'risk-moderate' : 'neutral'}>{a.improvement.startsWith('+') ? `T+24h Error ${a.improvement.replace(/\s*\(T\+24h\)$/, '')}` : a.improvement}</Badge></td>
                   </tr>
                 ))}
               </tbody>

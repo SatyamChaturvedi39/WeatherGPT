@@ -3,8 +3,12 @@ Application configuration loaded from environment variables.
 Uses pydantic-settings for validation and type coercion.
 """
 
-from pydantic_settings import BaseSettings
 from functools import lru_cache
+from pathlib import Path
+from pydantic_settings import BaseSettings
+
+_ROOT_ENV = Path(__file__).resolve().parents[3] / ".env"
+_BACKEND_ENV = Path(__file__).resolve().parents[2] / ".env"
 
 
 class Settings(BaseSettings):
@@ -30,6 +34,7 @@ class Settings(BaseSettings):
 
     # Fallback: Google Gemini Flash
     GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-flash-latest"
 
     # ── Crowd reports (SQLite, flood twin feedback loop) ─────────
     CROWD_DB_PATH: str = "./crowd_data/crowd_reports.db"
@@ -64,9 +69,10 @@ class Settings(BaseSettings):
     ]
 
     model_config = {
-        "env_file": ".env",
+        "env_file": (str(_ROOT_ENV), str(_BACKEND_ENV), ".env"),
         "env_file_encoding": "utf-8",
         "case_sensitive": True,
+        "extra": "ignore",
     }
 
 

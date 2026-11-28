@@ -916,32 +916,28 @@ class WeatherService:
         Interpolates waypoints, samples atmospheric metrics, and calculates
         multi-modal vehicle physics (stopping distance on wet roads, rain delay, and chokepoints).
         """
-        import math
+        from app.services import departure
 
-        # Haversine distance
-        R = 6371.0
-        dlat = math.radians(dest_lat - origin_lat)
-        dlon = math.radians(dest_lon - origin_lon)
-        a = math.sin(dlat / 2)**2 + math.cos(math.radians(origin_lat)) * math.cos(math.radians(dest_lat)) * math.sin(dlon / 2)**2
-        c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-        total_dist_km = round(R * c, 1)
+        straight_dist_km = departure.haversine_km(origin_lat, origin_lon, dest_lat, dest_lon)
+        total_dist_km = round(departure.road_distance_km(straight_dist_km), 1)
 
-        is_urban_commute = total_dist_km < 35.0
+        is_urban_commute = straight_dist_km < 35.0
 
-        # Calibrate base speeds by transit mode
+        # Map input transit string to shared canonical mode + speed helper
         mode_key = transit_mode.lower().replace("-", "_").replace(" ", "_")
         if mode_key in ["two_wheeler", "scooter", "bike", "motorcycle"]:
-            base_speed = 24.0 if is_urban_commute else 65.0
+            canonical_mode = "two_wheeler"
             mode_label = "🛵 Two-Wheeler / Scooter"
         elif mode_key in ["auto_cab", "auto", "cab", "taxi", "uber", "ola"]:
-            base_speed = 20.0 if is_urban_commute else 70.0
+            canonical_mode = "auto_cab"
             mode_label = "🛺 Auto / Cab"
         elif mode_key in ["pedestrian", "walk", "walking"]:
-            base_speed = 4.8
+            canonical_mode = "pedestrian"
             mode_label = "🚶 Pedestrian / Walking"
         else:
-            base_speed = 22.0 if is_urban_commute else 75.0
+            canonical_mode = "four_wheeler"
             mode_label = "🚗 Four-Wheeler / Car"
+        base_speed = departure.mode_speed_kmh(total_dist_km, canonical_mode)
 
         waypoints = []
         hazards = []
@@ -1070,11 +1066,10 @@ class WeatherService:
         if mode_key in ["two_wheeler", "scooter", "bike", "motorcycle"]:
             stopping_distance_penalty_pct = 43.8 if raincoat_needed else 0.0
             mode_guidance = (
-                "Theoretical contact dynamics: wet asphalt friction drops from μ=0.70 to μ=0.35, "
-                "increasing stopping distance from 26.0m to 37.4m (+43.8% increase based on standard AASHTO formulation). "
-                "Pack rain poncho/raincoat, wear helmet with clear anti-fog visor, and avoid lane white-paint markings."
+                "Wet tarmac takes +11.4 m (+44%) longer to stop at 45 km/h — roughly 2.5 extra car lengths. "
+                "Pack waterproof gear, wear an anti-fog visor, slow down before turns, and avoid white lane markings."
                 if raincoat_needed else
-                "Road surface friction is nominal (μ≈0.72). Standard two-wheeler riding gear is appropriate."
+                "Dry road traction is normal. Standard riding gear and safe following distance apply."
             )
         elif mode_key in ["auto_cab", "auto", "cab", "taxi", "uber", "ola"]:
             stopping_distance_penalty_pct = 25.0 if raincoat_needed else 0.0
@@ -1270,12 +1265,15 @@ class WeatherService:
 
         # Unique localities (excluding aliases like 'hal', 'hsr')
         seen_names = set()
+        seen_coords = set()
 
         for key, loc in self.BANGALORE_MICROCLIMATES.items():
             name = loc["name"]
-            if name in seen_names:
+            coord = (round(float(loc["latitude"]), 4), round(float(loc["longitude"]), 4))
+            if name in seen_names or coord in seen_coords:
                 continue
             seen_names.add(name)
+            seen_coords.add(coord)
 
             elev = loc["elevation"]
             elev_diff = elev - base_elevation

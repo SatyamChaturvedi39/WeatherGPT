@@ -19,6 +19,7 @@ from typing import Any
 import httpx
 from app.core.config import get_settings
 from app.services.weather import WeatherService
+from app.services.flight_predictor import FlightPredictorService, load_flight_ml_artifacts
 
 settings = get_settings()
 
@@ -394,13 +395,13 @@ class RAGService:
         # ── Step 4: Invoke LLMs if API Keys are Configured ────────────
         # Priority A: Groq (Llama 3.3)
         if self.groq_api_key:
-            groq_res = await self._call_groq_llm(q_clean, context_str, sources, resolved_location)
+            groq_res = await self._call_groq_llm(q_clean, context_str, sources, resolved_location, history=history)
             if groq_res:
                 return groq_res
 
         # Priority B: Google Gemini Flash
         if self.gemini_api_key:
-            gemini_res = await self._call_gemini_llm(q_clean, context_str, sources, resolved_location)
+            gemini_res = await self._call_gemini_llm(q_clean, context_str, sources, resolved_location, history=history)
             if gemini_res:
                 return gemini_res
 
@@ -453,7 +454,16 @@ class RAGService:
             orig_days = []
             dest_days = []
 
-        # Airport labels
+        # Resolve real great-circle distance & dynamic airport labels
+        lat1 = float(origin_loc.get("latitude", 12.9716))
+        lon1 = float(origin_loc.get("longitude", 77.5946))
+        lat2 = float(dest_loc.get("latitude", 28.5562))
+        lon2 = float(dest_loc.get("longitude", 77.1000))
+        dlat = math.radians(lat2 - lat1)
+        dlon = math.radians(lon2 - lon1)
+        a_hav = math.sin(dlat / 2) ** 2 + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlon / 2) ** 2
+        route_km = int(round(6371.0 * 2 * math.atan2(math.sqrt(a_hav), math.sqrt(1 - a_hav))))
+
         orig_airport = f"Kempegowda Int'l (BLR)" if "bengaluru" in orig_name.lower() or "bangalore" in orig_name.lower() else f"{orig_name} Airport"
         dest_airport = f"Indira Gandhi Int'l (DEL)" if "delhi" in dest_name.lower() else f"{dest_name} Airport"
 
@@ -553,7 +563,7 @@ class RAGService:
         # Build High-Density Synthesis
         direct_answer = (
             f"### ✈️ Flight Disruption & Cancellation Probability Assessment\n"
-            f"**Flight Corridor:** **{orig_airport}** ➔ **{dest_airport}** (~1,740 km En-Route Direct Track)\n\n"
+            f"**Flight Corridor:** **{orig_airport}** ➔ **{dest_airport}** (~{route_km:,} km En-Route Direct Track)\n\n"
             f"#### 🎯 Direct Answer: Which days have the highest cancellation chances?\n"
         )
 
@@ -573,24 +583,63 @@ class RAGService:
                 f"(Disruption risk minimal at **{lowest_risk_day['composite_risk']}%**; clear runway visual range and calm surface winds).\n"
             )
 
+        ml_section = ""
+        if load_flight_ml_artifacts() is not None:
+            try:
+                ml_res = await FlightPredictorService().predict_flight(orig_name, dest_name)
+                ml_sel = ml_res["selected_slot"].get("ml_prediction")
+                best = ml_res.get("best_departure_slot") or {}
+                worst = ml_res.get("highest_risk_slot") or {}
+                if ml_sel:
+                    ml_section = (
+                        f"\n#### 🤖 Trained ML Flight Cancellation Classifier\n"
+                        f"• **Calibrated Weather-Cancel Probability (Next Slot):** **{ml_sel['calibrated_probability_pct']}%** "
+                        f"(*{ml_sel['model_name']}*)\n"
+                        f"• **Safest Scheduled Departure Window:** **{best.get('departure_utc', 'N/A')}** "
+                        f"({best.get('ml_probability_pct', 'N/A')}% weather-cancel prob)\n"
+                        f"• **Highest-Risk Window:** **{worst.get('departure_utc', 'N/A')}** "
+                        f"({worst.get('ml_probability_pct', 'N/A')}% — {worst.get('primary_hazard', '')})\n"
+                        f"• *{ml_sel['domain_note']}*\n\n"
+                    )
+            except Exception:
+                ml_section = ""
+
+        corridor_tips: list[str] = []
+        is_delhi_route = "delhi" in dest_name.lower() or "delhi" in orig_name.lower()
+        is_blr_route = "bengaluru" in orig_name.lower() or "bangalore" in orig_name.lower() or "bengaluru" in dest_name.lower() or "bangalore" in dest_name.lower()
+        if is_delhi_route:
+            corridor_tips.append(
+                "1. **Optimal Time of Day (Delhi Operations):**\n"
+                "   • **Avoid:** Early morning windows (04:00 AM – 09:30 AM IST) when winter radiation fog can drop Runway Visual Range (RVR) below CAT-III minima.\n"
+                "   • **Recommended:** Mid-day departures between **11:30 AM and 03:30 PM**, when solar heating lifts surface inversions above 1,200 m RVR."
+            )
+        if is_blr_route:
+            corridor_tips.append(
+                f"{len(corridor_tips) + 1}. **Optimal Time of Day (Bengaluru Operations):**\n"
+                "   • **Avoid:** Late afternoon/evening hours (05:30 PM – 09:30 PM) on convective rain days when cumulonimbus wind shear affects departures."
+            )
+        if not corridor_tips:
+            corridor_tips.append(
+                "1. **Weather Window Strategy:** Prefer morning departures before afternoon convective buildup on high-rain days, and allow connection buffers when crosswinds exceed 30 km/h."
+            )
+        corridor_tips.append(
+            f"{len(corridor_tips) + 1}. **DGCA / ICAO Regulatory Protocols:**\n"
+            "   • Approaches hold automatically if RVR drops below airline/aircraft CAT-II/IIIB minima; choose CAT-III certified aircraft on foggy corridors."
+        )
+        tips_block = "\n".join(corridor_tips)
+
         synthesis = (
             f"{direct_answer}\n"
+            f"{ml_section}"
             f"---\n\n"
-            f"#### 📊 7-Day Aviation Disruption Matrix (BLR ➔ DEL)\n\n"
+            f"#### 📊 7-Day Aviation Disruption Matrix ({orig_name} ➔ {dest_name})\n\n"
             f"| Date | Flight Risk Rating | {orig_name} Runway Profile | {dest_name} Runway Profile | Primary Aerodrome Hazard |\n"
             f"| :--- | :--- | :--- | :--- | :--- |\n"
             f"{table_md}\n\n"
             f"---\n\n"
             f"#### 🛫 Smart Flight Booking Recommendations\n"
-            f"1. **Optimal Time of Day to Fly (Delhi Arrivals):**\n"
-            f"   • **Avoid:** Early morning departures (04:00 AM – 09:30 AM IST). Radiational cooling across the Indo-Gangetic plains traps aerosols, triggering severe CAT-III fog holds.\n"
-            f"   • **Recommended:** Mid-day flights departing between **11:30 AM and 03:30 PM**. Solar thermal convection reliably breaks the inversion layer, lifting Runway Visual Range (RVR) above 1,200m.\n"
-            f"2. **Optimal Time of Day to Fly (Bengaluru Departures):**\n"
-            f"   • **Avoid:** Late evening hours (06:00 PM – 09:30 PM) during monsoon/pre-monsoon periods when localized convective cumulonimbus (CB) towers create wind shear on runway 09L/27R.\n"
-            f"3. **DGCA / Aviation Regulatory Protocols:**\n"
-            f"   • Aircraft landings are legally suspended if RVR falls below airline-specific CAT-IIIB minima (<50m).\n"
-            f"   • Maintain flexible booking or select flights with verified CAT-III compliant aircraft (A320neo / B737 MAX) and certified flight crew.\n\n"
-            f"🔬 *Scientific Grounding: Telemetry retrieved in real time from Open-Meteo High-Resolution NWP models. Flight disruption risk indices are calculated using radiation fog dew-point depression modeling, precipitation probability thresholds, and airport surface crosswind kinematics.*"
+            f"{tips_block}\n\n"
+            f"🔬 *Scientific Grounding: Live telemetry retrieved from Open-Meteo NWP models. Visit the dedicated Flight Risk tab for hourly ICAO visibility/CAPE/gust curves.*"
         )
 
         sources.append({
@@ -755,29 +804,42 @@ class RAGService:
             disp_ampm = "AM" if target_hr_24 < 12 else "PM"
             target_time_label = f"{disp_hr}:00 {disp_ampm}"
 
-            # Calculate offset from current time
-            curr_hr = 13
-            # Check if user explicitly stated "if it is X pm right now"
-            now_match = re.search(r"\b(?:if it is|currently|it is|right now is)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b", query, re.IGNORECASE)
-            if now_match:
-                nh = int(now_match.group(1))
-                n_ampm = (now_match.group(3) or "").lower()
-                if n_ampm == "pm" and nh < 12:
-                    curr_hr = nh + 12
-                elif n_ampm == "am" and nh == 12:
-                    curr_hr = 0
-                else:
-                    curr_hr = nh
-            elif c1.get("time"):
-                try:
-                    curr_hr = datetime.fromisoformat(c1["time"]).hour
-                except Exception:
-                    pass
+            # Prefer exact matching forecast timestamp hour when available (prevents offset drift)
+            matched_idx = None
+            for idx_h, slot in enumerate(h1):
+                t_iso = slot.get("time")
+                if t_iso:
+                    try:
+                        if datetime.fromisoformat(t_iso).hour == target_hr_24:
+                            matched_idx = idx_h
+                            break
+                    except Exception:
+                        pass
 
-            diff = target_hr_24 - curr_hr
-            if diff < 0:
-                diff += 24
-            target_offset_h = min(diff, len(h1) - 1) if len(h1) > 0 else 0
+            if matched_idx is not None:
+                target_offset_h = matched_idx
+            else:
+                curr_hr = 13
+                now_match = re.search(r"\b(?:if it is|currently|it is|right now is)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b", query, re.IGNORECASE)
+                if now_match:
+                    nh = int(now_match.group(1))
+                    n_ampm = (now_match.group(3) or "").lower()
+                    if n_ampm == "pm" and nh < 12:
+                        curr_hr = nh + 12
+                    elif n_ampm == "am" and nh == 12:
+                        curr_hr = 0
+                    else:
+                        curr_hr = nh
+                elif c1.get("time"):
+                    try:
+                        curr_hr = datetime.fromisoformat(c1["time"]).hour
+                    except Exception:
+                        pass
+
+                diff = target_hr_24 - curr_hr
+                if diff < 0:
+                    diff += 24
+                target_offset_h = min(diff, len(h1) - 1) if len(h1) > 0 else 0
 
         # Sub-hourly / hourly rain forecasts
         prob1_now = (h1[0].get("precipitation_probability", 0) if len(h1) > 0 else 0) or 0
@@ -837,17 +899,16 @@ class RAGService:
                 )
             if is_scooter:
                 two_wheeler_advice = (
-                    "🚨 **Scooter / Two-Wheeler Critical Hazard:** Wet pavement reduces tire-road contact friction to μ ≈ 0.38 (+43.8% stopping distance: takes 37.4m instead of 26.0m to stop at 60 km/h under AASHTO kinematics). "
-                    "Small 10–12 inch scooter wheels are highly vulnerable to hydroplaning and concealed potholes in puddles. Wear a waterproof jacket, water-resistant footwear, and keep speed below 35 km/h!"
+                    "Wet pavement reduces tire-road friction (μ ≈ 0.35), extending braking distance by +43.8% (from 26.0 m to 37.4 m at 45 km/h under AASHTO kinematics). "
+                    "Smaller scooter wheels are vulnerable to hydroplaning and puddles — wear a full raincoat, water-resistant shoes, and keep speed under 35 km/h."
                 )
             else:
                 two_wheeler_advice = (
-                    "Pack your rain jacket/poncho, wear waterproof footwear, secure smartphone in sealed bag, "
-                    "and maintain larger following distance (wet asphalt stopping distance increases by +43.8% from 26.0m to 37.4m under AASHTO braking dynamics)."
+                    "Pack a raincoat/poncho and keep extra following distance (wet braking distance increases +43.8% from 26.0 m to 37.4 m at 45 km/h under AASHTO dynamics)."
                 )
-            cab_advice = "Expect standard urban traffic to slow down significantly around arterial bottlenecks (add +15 to 25 mins buffer; surge pricing likely)."
-            car_advice = "Keep speeds below 45 km/h on ring roads to prevent dynamic hydroplaning; use front/rear defoggers."
-            pedestrian_advice = "Carry a windproof umbrella and watch out for curb puddle splash from heavy transit buses."
+            cab_advice = "Allow +15–25 min traffic buffer around low-lying ring road bottlenecks."
+            car_advice = "Keep speed below 45 km/h in standing water; turn on defoggers."
+            pedestrian_advice = "Carry an umbrella and avoid curbside splash zones."
         else:
             verdict_header = f"🌤️ **VERDICT: NO RAINCOAT REQUIRED ({time_qualifier})**"
             kannada_badge = f"ಕನ್ನಡ: 🌤️ **ತೀರ್ಪು: ರೇನ್‌ಕೋಟ್ ಅಗತ್ಯವಿಲ್ಲ** ({target_time_label or 'ಈಗ'} ರಸ್ತೆಗಳು ಒಣಗಿರುತ್ತವೆ)"
@@ -865,13 +926,13 @@ class RAGService:
                 )
             if is_scooter:
                 two_wheeler_advice = (
-                    "🛵 **Scooter / Two-Wheeler Guidance:** Roads are dry with optimal surface friction (μ ≈ 0.70). Normal braking performance (~26.0m stopping distance at 60 km/h). Standard riding gear is sufficient."
+                    "Roads are dry with optimal tire grip (μ ≈ 0.70, ~26.0 m stopping distance at 45 km/h under AASHTO kinematics). Standard riding gear is sufficient."
                 )
             else:
-                two_wheeler_advice = "Standard riding gear is sufficient. Roads are dry with good surface grip (μ ≈ 0.70)."
-            cab_advice = "Normal arterial travel times expected along standard transit corridors."
-            car_advice = "Dry road surface conditions with optimal tire traction."
-            pedestrian_advice = "Comfortable outdoor walking conditions with low humidity index."
+                two_wheeler_advice = "Standard riding gear is sufficient; dry pavement with good traction (μ ≈ 0.70)."
+            cab_advice = "Normal arterial travel times expected."
+            car_advice = "Dry surface conditions with optimal traction."
+            pedestrian_advice = "Comfortable outdoor walking conditions."
 
         # Bangalore flood risk / microclimate intelligence & spot hazards
         spot_hazards = []
@@ -1090,7 +1151,21 @@ class RAGService:
         # Outdoor Athletics / Sports Domain
         elif intent == "OUTDOOR_ACTIVITY":
             suitable = 10 <= temp <= 25 and rain_prob <= 30 and wind <= 25
-            status_badge = "✅ **Optimal Training Conditions**" if suitable else "⚠️ **Sub-optimal Exercise Conditions**"
+            status_badge = "✅ **Optimal Exercise & Outdoor Conditions**" if suitable else "⚠️ **Sub-optimal Exercise Conditions**"
+            caution_reasons: list[str] = []
+            if temp > 25:
+                caution_reasons.append(f"elevated heat stress ({temp}°C)")
+            elif temp < 10:
+                caution_reasons.append(f"chilly ambient air ({temp}°C)")
+            if rain_prob > 30:
+                caution_reasons.append(f"risk of rain ({rain_prob}%)")
+            if wind > 25:
+                caution_reasons.append(f"strong surface wind ({wind} km/h)")
+            caution_text = (
+                f"Take caution due to {' and '.join(caution_reasons)}."
+                if caution_reasons
+                else "Conditions are slightly outside ideal comfort thresholds; pace accordingly."
+            )
             answer = (
                 f"{status_badge} in {full_loc}:\n\n"
                 f"• **Temperature:** {temp}°C (Apparent: {feels_like}°C)\n"
@@ -1100,7 +1175,7 @@ class RAGService:
                 f"**Recommendation:** " + (
                     "Great aerodynamic profile and stable thermal comfort. Ideal for tempo runs or cycling."
                     if suitable else
-                    f"Take caution: {'elevated heat stress' if temp > 25 else 'chilly air' if temp < 10 else ''}{' and risk of rain' if rain_prob > 30 else ''}."
+                    caution_text
                 )
             )
 
@@ -1127,10 +1202,28 @@ class RAGService:
     # ──────────────────────────────────────────────────────────────────
     # LLM CALLERS: GROQ & GOOGLE GEMINI
     # ──────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _clean_history(history: list[dict[str, str]] | None) -> list[dict[str, str]]:
+        """Normalize up to the last 6 valid user/assistant turns for multi-turn LLM synthesis."""
+        if not history:
+            return []
+        cleaned: list[dict[str, str]] = []
+        for turn in history[-6:]:
+            role = str(turn.get("role", "")).lower().strip()
+            content = str(turn.get("content", "")).strip()
+            if role in ("user", "assistant") and content:
+                cleaned.append({"role": role, "content": content[:800]})
+        return cleaned
+
     async def _call_groq_llm(
-        self, query: str, context_str: str, sources: list[dict[str, Any]], location: dict[str, Any] | None
+        self,
+        query: str,
+        context_str: str,
+        sources: list[dict[str, Any]],
+        location: dict[str, Any] | None,
+        history: list[dict[str, str]] | None = None,
     ) -> dict[str, Any] | None:
-        """Call Groq Llama 3 with grounded meteorological context."""
+        """Call Groq Llama 3 with grounded meteorological context and recent chat history."""
         try:
             system_prompt = (
                 "You are WeatherGPT, an advanced AI meteorological intelligence and aviation transit safety platform. "
@@ -1140,16 +1233,16 @@ class RAGService:
                 "Never invent numerical values. Use clean Markdown.\n\n"
                 f"Retrieved Atmospheric Data:\n{context_str}"
             )
+            messages = [{"role": "system", "content": system_prompt}]
+            messages.extend(self._clean_history(history))
+            messages.append({"role": "user", "content": query})
             async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.post(
                     f"{settings.GROQ_BASE_URL}/chat/completions",
                     headers={"Authorization": f"Bearer {self.groq_api_key}"},
                     json={
                         "model": settings.GROQ_MODEL,
-                        "messages": [
-                            {"role": "system", "content": system_prompt},
-                            {"role": "user", "content": query},
-                        ],
+                        "messages": messages,
                         "temperature": 0.2,
                         "max_tokens": 450,
                     },
@@ -1168,9 +1261,14 @@ class RAGService:
         return None
 
     async def _call_gemini_llm(
-        self, query: str, context_str: str, sources: list[dict[str, Any]], location: dict[str, Any] | None
+        self,
+        query: str,
+        context_str: str,
+        sources: list[dict[str, Any]],
+        location: dict[str, Any] | None,
+        history: list[dict[str, str]] | None = None,
     ) -> dict[str, Any] | None:
-        """Call Google Gemini Flash with grounded meteorological context."""
+        """Call Google Gemini Flash with grounded meteorological context and recent chat history."""
         try:
             prompt = (
                 "You are WeatherGPT, an advanced AI meteorological intelligence platform. "
@@ -1178,11 +1276,19 @@ class RAGService:
                 f"Retrieved Data:\n{context_str}\n\n"
                 f"User Question: {query}"
             )
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={self.gemini_api_key}"
+            contents = [
+                {
+                    "role": "model" if turn["role"] == "assistant" else "user",
+                    "parts": [{"text": turn["content"]}],
+                }
+                for turn in self._clean_history(history)
+            ]
+            contents.append({"role": "user", "parts": [{"text": prompt}]})
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}:generateContent?key={self.gemini_api_key}"
             async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.post(
                     url,
-                    json={"contents": [{"parts": [{"text": prompt}]}]},
+                    json={"contents": contents},
                 )
                 if resp.status_code == 200:
                     data = resp.json()

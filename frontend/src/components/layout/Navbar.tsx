@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { CloudSun, MapPin, Moon, Sun, Search, Check } from 'lucide-react';
+import { CloudSun, MapPin, Moon, Sun, Search, Check, Loader2 } from 'lucide-react';
 import { SavedLocation } from '../../types';
+import { api } from '../../lib/api';
 import { Tooltip } from '../ui/Tooltip';
 import { Button } from '../ui/Button';
 
@@ -26,7 +27,33 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [remoteLocations, setRemoteLocations] = useState<SavedLocation[]>([]);
+  const [searchingRemote, setSearchingRemote] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const qTrim = searchQuery.trim();
+    if (!dropdownOpen || qTrim.length < 2) {
+      setRemoteLocations([]);
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(async () => {
+      setSearchingRemote(true);
+      try {
+        const res = await api.geocodeCity(qTrim);
+        if (active) setRemoteLocations(res);
+      } catch {
+        if (active) setRemoteLocations([]);
+      } finally {
+        if (active) setSearchingRemote(false);
+      }
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [searchQuery, dropdownOpen]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -87,10 +114,17 @@ export const Navbar: React.FC<NavbarProps> = ({
           {dropdownOpen && (
             <div className="absolute left-0 right-0 mt-1.5 rounded-btn floating-layer p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
               <div className="flex items-center gap-2 px-2.5 py-1.5 bg-app-surface rounded-input border border-border-subtle mb-2">
-                <Search className="w-3.5 h-3.5 text-text-muted stroke-[1.75]" />
+                {searchingRemote ? (
+                  <Loader2 className="w-3.5 h-3.5 text-accent animate-spin shrink-0" />
+                ) : (
+                  <Search className="w-3.5 h-3.5 text-text-muted stroke-[1.75] shrink-0" />
+                )}
                 <input
+                  id="navbar-location-search"
+                  name="locationSearch"
                   type="text"
-                  placeholder="Search saved locations..."
+                  aria-label="Search city or saved location"
+                  placeholder="Search any city (e.g. Mumbai, London)..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full bg-transparent text-xs text-text-primary placeholder:text-text-muted focus:outline-none"
@@ -98,15 +132,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                 />
               </div>
 
-              <div className="max-h-48 overflow-y-auto space-y-0.5">
-                {filteredLocations.length > 0 ? (
+              <div className="max-h-56 overflow-y-auto space-y-0.5">
+                {filteredLocations.length > 0 &&
                   filteredLocations.map((loc) => {
                     const isSelected =
                       Math.abs(loc.latitude - currentLocation.latitude) < 0.001 &&
                       Math.abs(loc.longitude - currentLocation.longitude) < 0.001;
                     return (
                       <button
-                        key={`${loc.latitude}-${loc.longitude}`}
+                        key={`saved-${loc.latitude}-${loc.longitude}`}
                         type="button"
                         onClick={() => {
                           onSelectLocation(loc);
@@ -123,10 +157,40 @@ export const Navbar: React.FC<NavbarProps> = ({
                         {isSelected && <Check className="w-3.5 h-3.5 shrink-0 stroke-[2]" />}
                       </button>
                     );
-                  })
-                ) : (
+                  })}
+
+                {remoteLocations.length > 0 && (
+                  <>
+                    <div className="px-2.5 pt-1.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-text-muted">
+                      Global Search Results
+                    </div>
+                    {remoteLocations.map((loc) => (
+                      <button
+                        key={`geo-${loc.name}-${loc.latitude}-${loc.longitude}`}
+                        type="button"
+                        onClick={() => {
+                          onSelectLocation(loc);
+                          setDropdownOpen(false);
+                          setSearchQuery('');
+                        }}
+                        className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-input text-xs text-left text-text-secondary hover:bg-app-subtle hover:text-text-primary transition-colors"
+                      >
+                        <span className="truncate">{loc.name}</span>
+                        <span className="text-[10px] font-mono text-text-muted shrink-0 ml-2">
+                          {loc.latitude.toFixed(1)}, {loc.longitude.toFixed(1)}
+                        </span>
+                      </button>
+                    ))}
+                  </>
+                )}
+
+                {filteredLocations.length === 0 && remoteLocations.length === 0 && (
                   <div className="px-3 py-2 text-2xs text-text-muted text-center">
-                    No matching location
+                    {searchQuery.trim().length < 2
+                      ? 'Type at least 2 characters to search any city worldwide'
+                      : searchingRemote
+                      ? 'Searching global cities...'
+                      : 'No matching city found'}
                   </div>
                 )}
               </div>

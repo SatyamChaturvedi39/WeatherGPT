@@ -42,23 +42,51 @@ export function formatNumber(
   }).format(num);
 }
 
+export type TempUnit = 'celsius' | 'fahrenheit';
+export type PrecipUnit = 'mm' | 'inch';
+
+export function tempSymbol(unit: TempUnit = 'celsius'): '°F' | '°C' {
+  return unit === 'fahrenheit' ? '°F' : '°C';
+}
+
+export function windSymbol(unit: TempUnit = 'celsius'): 'mph' | 'km/h' {
+  return unit === 'fahrenheit' ? 'mph' : 'km/h';
+}
+
+export function toTempValue(tempC: number, unit: TempUnit = 'celsius'): number {
+  return unit === 'fahrenheit' ? (tempC * 9) / 5 + 32 : tempC;
+}
+
+export function toTempDelta(deltaC: number, unit: TempUnit = 'celsius'): number {
+  return unit === 'fahrenheit' ? deltaC * 1.8 : deltaC;
+}
+
+export function formatTempDelta(
+  deltaC: number | null | undefined,
+  unit: TempUnit = 'celsius',
+  decimals = 1
+): string {
+  if (deltaC === null || deltaC === undefined || isNaN(deltaC)) return '—';
+  const scaled = toTempDelta(deltaC, unit);
+  return `${scaled.toFixed(decimals)} ${tempSymbol(unit)}`;
+}
+
 export function formatTemperature(
   tempC: number | null | undefined,
-  unit: 'celsius' | 'fahrenheit' = 'celsius'
+  unit: TempUnit = 'celsius'
 ): { value: string; unit: string } {
   if (tempC === null || tempC === undefined || isNaN(tempC)) {
-    return { value: '—', unit: unit === 'fahrenheit' ? '°F' : '°C' };
+    return { value: '—', unit: tempSymbol(unit) };
   }
-  const val = unit === 'fahrenheit' ? (tempC * 9) / 5 + 32 : tempC;
   return {
-    value: formatNumber(val, 1),
-    unit: unit === 'fahrenheit' ? '°F' : '°C',
+    value: formatNumber(toTempValue(tempC, unit), 1),
+    unit: tempSymbol(unit),
   };
 }
 
 export function formatPrecipitation(
   precipMm: number | null | undefined,
-  unit: 'mm' | 'inch' = 'mm'
+  unit: PrecipUnit = 'mm'
 ): { value: string; unit: string } {
   if (precipMm === null || precipMm === undefined || isNaN(precipMm)) {
     return { value: '—', unit };

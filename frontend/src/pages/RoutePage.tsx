@@ -11,6 +11,14 @@ import { useRouteForecast } from '../hooks/useWeather';
 import { scoreVariant } from '../lib/severity';
 import { iconForCode } from '../landing/weatherTheme';
 import { BestDepartureCard } from '../components/route/BestDepartureCard';
+import {
+  formatPrecipitation,
+  formatTemperature,
+  formatWindSpeed,
+  windSymbol,
+  type PrecipUnit,
+  type TempUnit,
+} from '../lib/formatters';
 
 const MODES = [
   { value: 'two_wheeler', label: '🛵 Two-wheeler' },
@@ -28,22 +36,44 @@ const EXAMPLES: Array<[string, string]> = [
 const inputCls =
   'w-full rounded-input border border-border-default bg-app-surface px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none';
 
-export const RoutePage: React.FC = () => {
+interface RoutePageProps {
+  temperatureUnit?: TempUnit;
+  precipitationUnit?: PrecipUnit;
+}
+
+export const RoutePage: React.FC<RoutePageProps> = ({
+  temperatureUnit = 'celsius',
+  precipitationUnit = 'mm',
+}) => {
   const [origin, setOrigin] = useState('Vimanapura');
   const [destination, setDestination] = useState('Koramangala');
   const [mode, setMode] = useState('two_wheeler');
-  const [submitted, setSubmitted] = useState<{ o: string; d: string; m: string } | null>(null);
+  const [submitted, setSubmitted] = useState<{ o: string; d: string; m: string }>({
+    o: 'Vimanapura',
+    d: 'Koramangala',
+    m: 'two_wheeler',
+  });
 
   const { data, isFetching, isError, error, refetch } = useRouteForecast(
-    submitted?.o ?? '',
-    submitted?.d ?? '',
-    submitted?.m ?? mode,
-    !!submitted
+    submitted.o,
+    submitted.d,
+    submitted.m,
+    true
   );
 
   const run = (o = origin, d = destination) => setSubmitted({ o, d, m: mode });
   const physics = data?.contact_physics;
   const maxStop = physics ? Math.max(physics.dry_stopping_distance_m, physics.wet_stopping_distance_m) : 1;
+  const isPedestrian = (data?.transit_mode ?? '').toLowerCase().includes('pedestrian') || (data?.transit_mode ?? '').toLowerCase().includes('walking');
+  const carLengths = (meters: number) => {
+    const cars = Math.round((meters / 4.5) * 2) / 2;
+    return `~${Number.isInteger(cars) ? cars : cars.toFixed(1)} car lengths`;
+  };
+  const brakingSpeedLabel = physics
+    ? temperatureUnit === 'fahrenheit'
+      ? `${Math.round(physics.assumed_speed_kmh * 0.621371)} ${windSymbol(temperatureUnit)}`
+      : `${physics.assumed_speed_kmh} ${windSymbol(temperatureUnit)}`
+    : '';
 
   return (
     <div className="space-y-6">
@@ -131,75 +161,105 @@ export const RoutePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <StatTile label="Distance" value={data.total_distance_km.toFixed(1)} unit="km" trendText={data.transit_type} icon={<RouteIcon className="h-4 w-4" />} />
-            <StatTile label="Est. travel time" value={data.estimated_drive_mins} unit="min" trendText={data.transit_mode} icon={<Timer className="h-4 w-4" />} />
-            <StatTile label="Safety score" value={data.safety_score} unit="/100" trendText={data.safety_status} icon={<ShieldCheck className="h-4 w-4" />} />
-            <StatTile
-              label="Braking penalty"
-              value={`+${data.stopping_distance_penalty_pct.toFixed(0)}`}
-              unit="%"
-              trendText="extra stopping distance now"
-              icon={<AlertTriangle className="h-4 w-4" />}
-            />
-          </div>
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatTile label="Est. road distance" value={data.total_distance_km.toFixed(1)} unit="km" trendText={`${data.transit_type} · circuity-adjusted`} icon={<RouteIcon className="h-4 w-4" />} />
+        <StatTile label="Est. travel time" value={data.estimated_drive_mins} unit="min" trendText={data.transit_mode} icon={<Timer className="h-4 w-4" />} />
+        <StatTile label="Safety score" value={data.safety_score} unit="/100" trendText={data.safety_status} icon={<ShieldCheck className="h-4 w-4" />} />
+        <StatTile
+          label={isPedestrian ? 'Rain gear status' : 'Rain braking penalty'}
+          value={isPedestrian ? (data.raincoat_needed ? 'Wet' : 'Dry') : `+${data.stopping_distance_penalty_pct.toFixed(0)}`}
+          unit={isPedestrian ? '' : '%'}
+          trendText={isPedestrian ? 'walking conditions now' : 'extra stopping distance if wet'}
+          icon={<AlertTriangle className="h-4 w-4" />}
+        />
+      </div>
 
-          {submitted && <BestDepartureCard origin={submitted.o} destination={submitted.d} mode={submitted.m} />}
+      <BestDepartureCard origin={submitted.o} destination={submitted.d} mode={submitted.m} precipitationUnit={precipitationUnit} />
 
-          <div className="grid gap-6 lg:grid-cols-12">
-            <Card className="lg:col-span-7" title="Corridor waypoints" subtitle={`${data.origin} → ${data.destination}`}>
-              <ol className="relative ml-3 border-l border-border-default">
-                {data.waypoints.map((w, i) => {
-                  const Icon = iconForCode(w.weather_code);
-                  const last = i === data.waypoints.length - 1;
-                  return (
-                    <li key={w.step} className="relative pb-5 pl-6 last:pb-0">
-                      <span className={`absolute -left-[9px] top-0.5 flex h-4 w-4 items-center justify-center rounded-full border-2 border-app-surface ${i === 0 || last ? 'bg-accent' : w.hazard ? 'bg-risk-high' : 'bg-border-default'}`} />
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <div className="text-sm font-medium text-text-primary">{w.name}</div>
-                          <div className="text-2xs text-text-muted tabular-nums">
-                            {w.distance_km.toFixed(1)} km · ETA +{w.eta_mins} min
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-3 text-xs text-text-secondary tabular-nums">
-                          <Icon className="h-4 w-4 text-accent" />
-                          <span>{w.temperature == null ? '—' : `${w.temperature.toFixed(1)}°`}</span>
-                          <span>{w.precipitation == null ? '—' : `${w.precipitation.toFixed(1)} mm`}</span>
-                          <span>{w.wind_speed == null ? '—' : `${w.wind_speed.toFixed(0)} km/h`}</span>
-                        </div>
+      <div className="grid gap-6 lg:grid-cols-12">
+        <Card className="lg:col-span-7" title="Corridor waypoints" subtitle={`${data.origin} → ${data.destination}`}>
+          <ol className="relative ml-3 border-l border-border-default">
+            {data.waypoints.map((w, i) => {
+              const Icon = iconForCode(w.weather_code);
+              const last = i === data.waypoints.length - 1;
+              const wpTemp = formatTemperature(w.temperature, temperatureUnit);
+              const wpPrecip = formatPrecipitation(w.precipitation, precipitationUnit);
+              const wpWind = formatWindSpeed(w.wind_speed, temperatureUnit);
+              return (
+                <li key={w.step} className="relative pb-5 pl-6 last:pb-0">
+                  <span className={`absolute -left-[9px] top-0.5 flex h-4 w-4 items-center justify-center rounded-full border-2 border-app-surface ${i === 0 || last ? 'bg-accent' : w.hazard ? 'bg-risk-high' : 'bg-border-default'}`} />
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-medium text-text-primary">{w.name}</div>
+                      <div className="text-2xs text-text-muted tabular-nums">
+                        {w.distance_km.toFixed(1)} km · ETA +{w.eta_mins} min
                       </div>
-                      {w.hazard && (
-                        <Badge variant="risk-high" size="sm" className="mt-1.5">{w.hazard}</Badge>
-                      )}
-                    </li>
-                  );
-                })}
-              </ol>
-            </Card>
+                    </div>
+                    <div className="flex items-center gap-3 text-xs text-text-secondary tabular-nums">
+                      <Icon className="h-4 w-4 text-accent" />
+                      <span>{w.temperature == null ? '—' : `${wpTemp.value}°`}</span>
+                      <span>{w.precipitation == null ? '—' : `${wpPrecip.value} ${wpPrecip.unit}`}</span>
+                      <span>{w.wind_speed == null ? '—' : `${wpWind.value} ${wpWind.unit}`}</span>
+                    </div>
+                  </div>
+                  {w.hazard && (
+                    <Badge variant="risk-high" size="sm" className="mt-1.5">{w.hazard}</Badge>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </Card>
 
-            <div className="space-y-6 lg:col-span-5">
-              {physics && (
-                <Card title="Wet-road stopping distance" subtitle={`At ${physics.assumed_speed_kmh} km/h · reaction ${physics.reaction_time_seconds}s`}>
+        <div className="space-y-6 lg:col-span-5">
+          {physics && !isPedestrian && (
+            <Card title="Emergency braking distance" subtitle={`If you brake suddenly at ${brakingSpeedLabel}`}>
                   {[
-                    { label: 'Dry asphalt', v: physics.dry_stopping_distance_m, mu: physics.friction_dry, cls: 'bg-emerald-500' },
-                    { label: 'Wet asphalt', v: physics.wet_stopping_distance_m, mu: physics.friction_wet, cls: 'bg-sky-500' },
+                    {
+                      label: 'Dry road',
+                      desc: 'Normal grip',
+                      v: physics.dry_stopping_distance_m,
+                      cls: 'bg-emerald-500',
+                    },
+                    {
+                      label: 'Wet road',
+                      desc: 'Slippery tarmac',
+                      v: physics.wet_stopping_distance_m,
+                      cls: 'bg-sky-500',
+                    },
                   ].map((r) => (
                     <div key={r.label} className="mb-4 last:mb-0">
-                      <div className="mb-1 flex justify-between text-xs">
-                        <span className="text-text-secondary">{r.label} <span className="text-text-muted">(μ {r.mu})</span></span>
-                        <span className="font-semibold tabular-nums text-text-primary">{r.v.toFixed(1)} m</span>
+                      <div className="mb-1 flex items-baseline justify-between gap-2 text-xs">
+                        <span className="text-text-secondary">
+                          <strong className="font-medium text-text-primary">{r.label}</strong>{' '}
+                          <span className="text-text-muted">({r.desc})</span>
+                        </span>
+                        <span className="font-semibold tabular-nums text-text-primary">
+                          {r.v.toFixed(1)} m <span className="font-normal text-text-muted">({carLengths(r.v)})</span>
+                        </span>
                       </div>
                       <div className="h-2.5 overflow-hidden rounded-full bg-app-subtle">
                         <div className={`h-full rounded-full ${r.cls} transition-all duration-700`} style={{ width: `${(r.v / maxStop) * 100}%` }} />
                       </div>
                     </div>
                   ))}
-                  <div className="mt-4 rounded-btn bg-app-subtle p-3 text-xs text-text-secondary">
-                    Wet roads add <strong className="text-text-primary">+{physics.increase_percentage}%</strong> stopping distance.
-                    Reaction distance {physics.reaction_distance_m} m · braking {physics.dry_braking_distance_m} m dry vs {physics.wet_braking_distance_m} m wet.
+                  <div className="mt-4 rounded-btn bg-app-subtle p-3 text-xs leading-relaxed text-text-secondary">
+                    <div className="font-medium text-text-primary">
+                      +{(physics.wet_stopping_distance_m - physics.dry_stopping_distance_m).toFixed(1)} m longer to stop on wet roads (+{Math.round(physics.increase_percentage)}%)
+                    </div>
+                    <p className="mt-1">
+                      Leave roughly double the following gap and brake earlier before turns or painted road lines.
+                      You travel ~{physics.reaction_distance_m.toFixed(0)} m just reacting (~{physics.reaction_time_seconds.toFixed(1)} s), then need {physics.dry_braking_distance_m.toFixed(1)} m to brake on dry road vs {physics.wet_braking_distance_m.toFixed(1)} m on wet road.
+                    </p>
                   </div>
-                  <p className="mt-3 text-2xs leading-relaxed text-text-muted">{physics.disclaimer}</p>
+                  <details className="mt-3 text-2xs text-text-muted">
+                    <summary className="cursor-pointer select-none font-medium text-text-secondary hover:text-text-primary">
+                      Technical assumptions (AASHTO friction model)
+                    </summary>
+                    <p className="mt-1.5 leading-relaxed">
+                      Dry friction μ = {physics.friction_dry} · Wet friction μ = {physics.friction_wet} · Reaction time {physics.reaction_time_seconds} s at {physics.assumed_speed_kmh} km/h. {physics.disclaimer}
+                    </p>
+                  </details>
                 </Card>
               )}
 

@@ -40,6 +40,9 @@ import type {
   FloodTwin,
   CrowdReport,
   CrowdReportType,
+  AirportInfo,
+  FlightPredictionResponse,
+  FlightBenchmarksResponse,
 } from '../types/extra';
 
 const API_BASE = '/api';
@@ -212,9 +215,9 @@ export const api = {
           json?.scientific_disclaimer ??
           (top ? `${top.feature} ${top.direction} the forecast most (${json?.model ?? 'model'}).` : ''),
         top_contributions: features.map((f) => ({
-          feature: f.feature,
+          feature: f.raw_feature ?? f.feature,
           display_name: f.feature,
-          value: f.value ?? f.importance ?? 0,
+          value: f.observed_value ?? f.value ?? 0,
           shap_value: f.shap_value ?? 0,
           impact: f.direction === 'decreases' ? 'negative' : 'positive',
         })),
@@ -269,6 +272,18 @@ export const api = {
     );
   },
 
+  geocodeCity: async (query: string) => {
+    const json = await getJson(`${API_BASE}/forecast/geocode?query=${encodeURIComponent(query)}&count=5`);
+    const rows: Json[] = json?.results ?? [];
+    return rows.map((r) => ({
+      name: r.country ? `${r.name}, ${r.country}` : r.name,
+      latitude: Number(r.latitude),
+      longitude: Number(r.longitude),
+      timezone: String(r.timezone ?? 'UTC'),
+      is_favorite: false,
+    }));
+  },
+
   sendChatMessage: async (payload: {
     session_id: string;
     message: string;
@@ -276,13 +291,14 @@ export const api = {
     lon?: number;
     activity?: string;
     location_name?: string;
+    history?: Array<{ role: string; content: string }>;
   }): Promise<ChatResponse> => {
     const json = await getJson(`${API_BASE}/chat/`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         message: payload.message,
-        history: [],
+        history: payload.history ?? [],
         location:
           payload.lat != null && payload.lon != null
             ? { latitude: payload.lat, longitude: payload.lon, name: payload.location_name }
@@ -437,4 +453,22 @@ export const api = {
     });
     return json.report;
   },
+
+  getFlightAirports: async (): Promise<AirportInfo[]> => {
+    const json = await getJson(`${API_BASE}/flight/airports`);
+    return json.airports ?? [];
+  },
+
+  predictFlightCancellation: async (
+    origin: string,
+    destination: string,
+    departureTime?: string
+  ): Promise<FlightPredictionResponse> => {
+    const params = new URLSearchParams({ origin, destination });
+    if (departureTime) params.set('departure_time', departureTime);
+    return getJson(`${API_BASE}/flight/predict?${params.toString()}`);
+  },
+
+  getFlightBenchmarks: async (): Promise<FlightBenchmarksResponse> =>
+    getJson(`${API_BASE}/flight/benchmarks`),
 };

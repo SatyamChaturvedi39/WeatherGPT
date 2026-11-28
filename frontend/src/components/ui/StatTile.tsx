@@ -23,16 +23,17 @@ export const StatTile: React.FC<StatTileProps> = ({
 }) => {
   if (loading) {
     return (
-      <div className="bg-app-surface border border-border-subtle rounded-card p-4 flex flex-col justify-between">
-        <div className="flex items-center justify-between mb-3">
-          <Skeleton className="h-3.5 w-24" />
-          <Skeleton className="h-4 w-4 rounded-full" />
+      <div className="bg-app-surface border border-border-subtle rounded-card p-4 flex flex-col justify-between shadow-card">
+        <div className="flex items-center justify-between text-text-muted mb-2">
+          <span className="text-xs font-normal text-text-secondary">{label}</span>
+          {icon && <span className="text-text-muted opacity-40">{icon}</span>}
         </div>
-        <div className="my-1">
-          <Skeleton className="h-7 w-28" />
+        <div className="my-2">
+          <Skeleton className="h-7 w-28 rounded-md" />
         </div>
-        <div className="mt-2">
-          <Skeleton className="h-3 w-20" />
+        <div className="flex items-center gap-1.5 text-2xs text-text-muted">
+          <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-ping inline-block" />
+          <span>Fetching Open-Meteo...</span>
         </div>
       </div>
     );

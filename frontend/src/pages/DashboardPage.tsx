@@ -5,6 +5,9 @@ import {
   Wind,
   Compass,
   AlertTriangle,
+  Radio,
+  Satellite,
+  Loader2,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -87,6 +90,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     refetchAlerts();
   };
 
+  const isInitialLoading = (!current && currentLoading) || (!forecast && forecastLoading);
+  const isBackgroundRefreshing = !isInitialLoading && (currentLoading || forecastLoading);
+
   // Safe metric values
   const tempFormatted = formatTemperature(current?.temperature_2m, temperatureUnit);
   const precipFormatted = formatPrecipitation(current?.precipitation, precipitationUnit);
@@ -97,10 +103,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   let tempTrendText = 'Stable';
   let tempTrendDir: 'up' | 'down' | 'neutral' = 'neutral';
   if (forecast?.intervals && forecast.intervals.length >= 3 && current?.temperature_2m !== undefined) {
-    const diff = forecast.intervals[2].temp_p50 - current.temperature_2m;
-    if (Math.abs(diff) >= 0.5) {
-      tempTrendText = `${diff > 0 ? '+' : ''}${diff.toFixed(1)}° in 3h`;
-      tempTrendDir = diff > 0 ? 'up' : 'down';
+    const diffRaw = forecast.intervals[2].temp_p50 - current.temperature_2m;
+    const isFahrenheit = temperatureUnit === 'fahrenheit';
+    const diff = isFahrenheit ? diffRaw * 1.8 : diffRaw;
+    if (Math.abs(diffRaw) >= 0.5) {
+      tempTrendText = `${diff > 0 ? '+' : ''}${diff.toFixed(1)}°${isFahrenheit ? 'F' : 'C'} in 3h`;
+      tempTrendDir = diffRaw > 0 ? 'up' : 'down';
     }
   }
 
@@ -111,9 +119,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       ? `+${index + 1}h`
       : `${d.toLocaleDateString('en-US', { weekday: 'short' })} ${d.getHours()}:00`;
 
-    // Temperature conversions for chart
+    // Temperature and precipitation unit conversions for chart
     const toUserTemp = (val: number) =>
       temperatureUnit === 'fahrenheit' ? Math.round(((val * 9) / 5 + 32) * 10) / 10 : Math.round(val * 10) / 10;
+    const toUserPrecip = (mm: number) =>
+      precipitationUnit === 'inch' ? Math.round(mm * 0.03937 * 100) / 100 : Math.round(mm * 10) / 10;
 
     return {
       time: timeLabel,
@@ -122,7 +132,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       temp_p50: toUserTemp(interval.temp_p50),
       temp_p10: toUserTemp(interval.temp_p10),
       temp_p90: toUserTemp(interval.temp_p90),
-      precip_amount: interval.precip_p50,
+      precip_amount: toUserPrecip(interval.precip_p50),
       precip_prob: Math.round(interval.precip_probability * 100),
     };
   });
@@ -155,12 +165,75 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         isRefreshing={currentLoading || forecastLoading}
       />
 
+      {/* Open-Meteo Atmospheric Ingestion Status Screen / Banner */}
+      {isInitialLoading ? (
+        <div className="relative overflow-hidden bg-gradient-to-r from-blue-500/10 via-indigo-500/5 to-emerald-500/10 border border-blue-500/25 dark:border-blue-400/30 rounded-card p-5 sm:p-6 shadow-card transition-all">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-start gap-4">
+              <div className="relative flex items-center justify-center w-12 h-12 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-600 dark:text-blue-400 shrink-0">
+                <Satellite className="w-6 h-6 animate-pulse" />
+                <span className="absolute -top-1 -right-1 flex h-3 w-3">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-3 w-3 bg-blue-500"></span>
+                </span>
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-2xs font-semibold uppercase tracking-wider bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30">
+                    <Radio className="w-3 h-3 animate-spin" style={{ animationDuration: '3s' }} />
+                    Live NWP Ingestion
+                  </span>
+                  <span className="text-2xs text-text-muted">Target: {location.name} ({location.lat.toFixed(4)}°N, {location.lon.toFixed(4)}°E)</span>
+                </div>
+                <h2 className="text-base sm:text-lg font-semibold text-text-primary">
+                  Connecting to Open-Meteo & Ingesting Atmospheric Telemetry...
+                </h2>
+                <p className="text-xs sm:text-sm text-text-secondary max-w-2xl">
+                  Establishing high-speed downlink with Open-Meteo ECMWF IFS and GFS numerical weather prediction models. Ingesting surface observations, barometric trends, and running 24h XGBoost quantile and conformal inference.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2 shrink-0 md:min-w-[220px]">
+              <div className="flex items-center justify-between text-2xs text-text-secondary font-medium">
+                <span className="flex items-center gap-1.5">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-500" />
+                  Streaming observations...
+                </span>
+                <span className="text-blue-600 dark:text-blue-400 font-mono">LIVE API</span>
+              </div>
+              <div className="w-full bg-app-subtle rounded-full h-2 overflow-hidden border border-border-subtle">
+                <div className="bg-gradient-to-r from-blue-500 via-indigo-500 to-emerald-400 h-full w-2/3 rounded-full animate-pulse" />
+              </div>
+              <div className="flex items-center justify-between text-2xs text-text-muted">
+                <span>ECMWF Reanalysis</span>
+                <span>•</span>
+                <span>72h Hourly Grid</span>
+                <span>•</span>
+                <span>TreeSHAP XAI</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : isBackgroundRefreshing ? (
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-card bg-blue-500/10 border border-blue-500/20 text-xs text-text-primary shadow-sm">
+          <div className="flex items-center gap-2">
+            <Radio className="w-4 h-4 text-blue-500 animate-spin" style={{ animationDuration: '3s' }} />
+            <span>Refreshing real-time atmospheric stream from <strong>Open-Meteo</strong> for <strong>{location.name}</strong>...</span>
+          </div>
+          <span className="text-2xs font-mono text-text-muted">Syncing...</span>
+        </div>
+      ) : null}
+
       {/* 1. Risk Summary Strip */}
       <div className="bg-app-surface border border-border-subtle rounded-card p-4 shadow-card">
         {alertsLoading ? (
           <div className="flex items-center justify-between">
-            <div className="h-4 w-48 bg-border-subtle/70 animate-pulse rounded" />
-            <div className="h-6 w-24 bg-border-subtle/70 animate-pulse rounded" />
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-blue-500 animate-ping inline-block" />
+              <span className="text-xs text-text-secondary font-medium">Evaluating Open-Meteo activity risks & atmospheric anomaly detectors...</span>
+            </div>
+            <div className="h-5 w-24 bg-border-subtle/70 animate-pulse rounded" />
           </div>
         ) : alertsError ? (
           <ErrorState compact message="Unable to evaluate activity risk." onRetry={refetchAlerts} />
@@ -258,7 +331,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       {/* 2b. Air quality + trained-model prediction (from Feats backend) */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <AirQualityCard lat={location.lat} lon={location.lon} />
-        <MlPredictionCard lat={location.lat} lon={location.lon} />
+        <MlPredictionCard lat={location.lat} lon={location.lon} temperatureUnit={temperatureUnit} />
       </div>
 
       {/* 3 & 5. Forecast Chart (8 cols) + "Why this forecast" SHAP Drivers (4 cols) */}
@@ -307,9 +380,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
 
           {forecastLoading ? (
-            <div className="h-64 flex flex-col items-center justify-center text-text-muted text-xs gap-2">
-              <div className="h-4 w-48 bg-border-subtle/70 animate-pulse rounded" />
-              <span>Calculating calibrated forecast distribution...</span>
+            <div className="h-64 flex flex-col items-center justify-center rounded-btn bg-app-subtle/40 border border-border-subtle/50 p-6 text-center gap-3">
+              <div className="flex items-center justify-center w-10 h-10 rounded-full bg-blue-500/10 text-blue-500">
+                <Loader2 className="w-5 h-5 animate-spin" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-text-primary">Fetching 72-Hour Forecast Grid from Open-Meteo...</p>
+                <p className="text-xs text-text-muted mt-1 max-w-md">
+                  Ingesting atmospheric ensemble members to calculate P10/P50/P90 quantile envelopes and calibrated precipitation probabilities.
+                </p>
+              </div>
+              <div className="w-48 bg-border-subtle/80 rounded-full h-1.5 overflow-hidden">
+                <div className="bg-blue-500 h-full w-2/3 rounded-full animate-pulse" />
+              </div>
             </div>
           ) : forecastError ? (
             <ErrorState message="Could not load forecast intervals." onRetry={refetchForecast} />
@@ -451,6 +534,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <div className="space-y-3.5">
               {topSHAPDrivers.map((driver, index) => {
                 const isPositive = driver.shap_value >= 0;
+                const scaledDelta = driver.shap_value * (temperatureUnit === 'fahrenheit' ? 1.8 : 1);
                 return (
                   <div key={index} className="space-y-1">
                     <div className="flex items-center justify-between text-xs">
@@ -462,7 +546,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           isPositive ? 'text-emerald-600 dark:text-emerald-400' : 'text-text-muted'
                         }`}
                       >
-                        {isPositive ? `+${driver.shap_value.toFixed(1)}°` : `${driver.shap_value.toFixed(1)}°`}
+                        {isPositive ? `+${scaledDelta.toFixed(1)}°` : `${scaledDelta.toFixed(1)}°`}
                       </span>
                     </div>
 
@@ -530,7 +614,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   tick={{ fontSize: 11 }}
                   tickLine={false}
                   axisLine={{ stroke: 'var(--color-border-subtle)' }}
-                  unit={precipitationUnit}
+                  domain={[
+                    0,
+                    (dataMax: number) =>
+                      precipitationUnit === 'inch'
+                        ? Math.max(0.25, Number((dataMax * 1.2).toFixed(2)))
+                        : Math.max(2, Math.ceil(dataMax * 1.2)),
+                  ]}
+                  tickFormatter={(v) => (precipitationUnit === 'inch' ? Number(v).toFixed(2) : String(v))}
+                  unit={precipitationUnit === 'inch' ? ' in' : 'mm'}
                 />
                 <YAxis
                   yAxisId="prob"

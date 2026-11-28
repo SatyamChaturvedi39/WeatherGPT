@@ -90,12 +90,15 @@ def apply_logit_bias(p: float, bias: float) -> float:
 
 def unique_zones(registry: dict) -> list[dict]:
     """Collapse registry aliases (e.g. 'hal', 'hsr') into one entry per locality."""
-    seen = set()
+    seen_names = set()
+    seen_coords = set()
     zones = []
     for key, loc in registry.items():
-        if loc["name"] in seen:
+        coord = (round(float(loc["latitude"]), 4), round(float(loc["longitude"]), 4))
+        if loc["name"] in seen_names or coord in seen_coords:
             continue
-        seen.add(loc["name"])
+        seen_names.add(loc["name"])
+        seen_coords.add(coord)
         zones.append({"id": key, **loc})
     return zones
 

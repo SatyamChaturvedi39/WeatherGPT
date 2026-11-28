@@ -38,17 +38,9 @@ npm-debug.log*
 # ── Docker ───────────────────────────────────────────────────
 docker-compose.override.yml
 
-# ── Data & Models (large files) ──────────────────────────────
+# ── Data (large raw tables) ───────────────────────────────────
 *.csv
 *.parquet
-*.h5
-*.pkl
-*.joblib
-*.pt
-*.pth
-ml/models/*.joblib
-ml/models/*.pkl
-ml/models/*.pt
 data/*.csv
 
 # ── ChromaDB persistence ────────────────────────────────────
@@ -90,7 +82,6 @@ dist-ssr/
 .coverage
 htmlcov/
 chroma_db/
-models_store/
 
 # Stray virtualenv created directly inside backend/ (use backend/.venv instead)
 backend/Lib/

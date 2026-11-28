@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { MapPin, Plus, Check, LocateFixed } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { MapPin, Plus, Check, LocateFixed, Search, X } from 'lucide-react';
 import { usePlatformSettings } from '../hooks/useWeather';
+import { api } from '../lib/api';
 import { SavedLocation } from '../types';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
@@ -18,10 +19,77 @@ interface SettingsPageProps {
 export const SettingsPage: React.FC<SettingsPageProps> = ({ onUseMyLocation, currentLocation }) => {
   const { data: settings, updateSettings, isUpdating, isError, refetch } = usePlatformSettings();
 
+  const [searchQuery, setSearchQuery] = useState('');
+  const [cityResults, setCityResults] = useState<SavedLocation[]>([]);
+  const [searchingCity, setSearchingCity] = useState(false);
+  const [showDropdown, setShowDropdown] = useState(false);
+  const [manualMode, setManualMode] = useState(false);
+  const searchBoxRef = useRef<HTMLDivElement>(null);
+
   const [newCityName, setNewCityName] = useState('');
   const [newLat, setNewLat] = useState('');
   const [newLon, setNewLon] = useState('');
+  const [newTimezone, setNewTimezone] = useState('UTC');
   const [saveSuccess, setSaveSuccess] = useState(false);
+
+  useEffect(() => {
+    const onDocDown = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setShowDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocDown);
+    return () => document.removeEventListener('mousedown', onDocDown);
+  }, []);
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setCityResults([]);
+      setSearchingCity(false);
+      return;
+    }
+    let cancelled = false;
+    setSearchingCity(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await api.geocodeCity(q);
+        if (!cancelled) setCityResults(res);
+      } catch {
+        if (!cancelled) setCityResults([]);
+      } finally {
+        if (!cancelled) setSearchingCity(false);
+      }
+    }, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [searchQuery]);
+
+  const handleSelectCity = async (loc: SavedLocation) => {
+    if (!settings) return;
+    const exists = settings.saved_locations.some(
+      (s) => Math.abs(s.latitude - loc.latitude) < 0.05 && Math.abs(s.longitude - loc.longitude) < 0.05
+    );
+    if (!exists) {
+      await updateSettings({
+        saved_locations: [...settings.saved_locations, { ...loc, is_favorite: false }],
+      });
+      triggerSuccess();
+    }
+    setSearchQuery('');
+    setCityResults([]);
+    setShowDropdown(false);
+  };
+
+  const handleRemoveLocation = async (idx: number) => {
+    if (!settings || settings.saved_locations.length <= 1) return;
+    await updateSettings({
+      saved_locations: settings.saved_locations.filter((_, i) => i !== idx),
+    });
+    triggerSuccess();
+  };
 
   const handleUnitChange = async (type: 'temperature' | 'precipitation', value: string) => {
     if (!settings) return;
@@ -54,7 +122,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onUseMyLocation, cur
       name: newCityName.trim(),
       latitude: lat,
       longitude: lon,
-      timezone: 'UTC',
+      timezone: newTimezone,
       is_favorite: false,
     };
 
@@ -65,6 +133,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onUseMyLocation, cur
     setNewCityName('');
     setNewLat('');
     setNewLon('');
+    setNewTimezone('UTC');
     triggerSuccess();
   };
 
@@ -176,7 +245,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onUseMyLocation, cur
         <div className="space-y-2 mb-4">
           {settings?.saved_locations.map((loc, idx) => (
             <div
-              key={idx}
+              key={`${loc.name}-${idx}`}
               className="flex items-center justify-between p-2.5 rounded-btn bg-app-subtle border border-border-subtle text-xs"
             >
               <div className="flex items-center gap-2">
@@ -186,52 +255,123 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onUseMyLocation, cur
                   ({loc.latitude.toFixed(2)}°, {loc.longitude.toFixed(2)}°)
                 </span>
               </div>
-              {loc.is_favorite && <Badge size="sm">Primary</Badge>}
+              <div className="flex items-center gap-2">
+                {loc.is_favorite && <Badge size="sm">Primary</Badge>}
+                {!loc.is_favorite && (settings?.saved_locations.length ?? 0) > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveLocation(idx)}
+                    disabled={isUpdating}
+                    aria-label={`Remove ${loc.name}`}
+                    className="p-1 text-text-muted hover:text-risk-high transition-colors rounded"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>
 
-        {/* Add Location Form */}
-        <form onSubmit={handleAddLocation} className="pt-3 border-t border-border-subtle space-y-3">
-          <span className="text-xs font-medium text-text-secondary block">Add Monitored Location</span>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <input
-              type="text"
-              placeholder="City Name (e.g. Chicago)"
-              value={newCityName}
-              onChange={(e) => setNewCityName(e.target.value)}
-              className="bg-app-surface border border-border-default rounded-btn px-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus-visible:outline-none"
-              required
-            />
-            <input
-              type="number"
-              step="any"
-              placeholder="Latitude (e.g. 41.8781)"
-              value={newLat}
-              onChange={(e) => setNewLat(e.target.value)}
-              className="bg-app-surface border border-border-default rounded-btn px-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus-visible:outline-none"
-              required
-            />
-            <input
-              type="number"
-              step="any"
-              placeholder="Longitude (e.g. -87.6298)"
-              value={newLon}
-              onChange={(e) => setNewLon(e.target.value)}
-              className="bg-app-surface border border-border-default rounded-btn px-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus-visible:outline-none"
-              required
-            />
+        {/* Add Location by City Search (with optional manual coords toggle) */}
+        <div className="pt-3 border-t border-border-subtle space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="settings-city-search" className="text-xs font-medium text-text-secondary">
+              Add Monitored Location
+            </label>
+            <button
+              type="button"
+              onClick={() => setManualMode((v) => !v)}
+              className="text-2xs text-accent hover:underline"
+            >
+              {manualMode ? 'Search by city name' : 'Enter coordinates manually'}
+            </button>
           </div>
-          <Button
-            type="submit"
-            variant="secondary"
-            size="sm"
-            disabled={isUpdating}
-            icon={<Plus className="w-3.5 h-3.5 stroke-[2]" />}
-          >
-            Add Location
-          </Button>
-        </form>
+
+          {!manualMode ? (
+            <div ref={searchBoxRef} className="relative">
+              <Search className="w-3.5 h-3.5 text-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                id="settings-city-search"
+                type="text"
+                value={searchQuery}
+                onFocus={() => setShowDropdown(true)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setShowDropdown(true);
+                }}
+                placeholder="Search any city (e.g. Chicago, Mumbai, Tokyo)..."
+                className="w-full bg-app-surface border border-border-default rounded-btn pl-8 pr-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus-visible:outline-none"
+              />
+              {showDropdown && (searchQuery.trim().length >= 2 || searchingCity) && (
+                <div className="absolute left-0 right-0 top-full z-40 mt-1 max-h-56 overflow-y-auto rounded-card border border-border-default bg-app-surface py-1 shadow-lg">
+                  {searchingCity && (
+                    <div className="px-3 py-2 text-2xs text-text-muted">Searching cities...</div>
+                  )}
+                  {!searchingCity && cityResults.length === 0 && (
+                    <div className="px-3 py-2 text-2xs text-text-muted">No matching cities found.</div>
+                  )}
+                  {cityResults.map((c, idx) => (
+                    <button
+                      key={`${c.name}-${idx}`}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        handleSelectCity(c);
+                      }}
+                      className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-app-subtle"
+                    >
+                      <span className="font-medium text-text-primary">{c.name}</span>
+                      <span className="text-2xs text-text-muted font-mono">
+                        {c.latitude.toFixed(2)}°, {c.longitude.toFixed(2)}°
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <form onSubmit={handleAddLocation} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  placeholder="City Name (e.g. Chicago)"
+                  value={newCityName}
+                  onChange={(e) => setNewCityName(e.target.value)}
+                  className="bg-app-surface border border-border-default rounded-btn px-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus-visible:outline-none"
+                  required
+                />
+                <input
+                  type="number"
+                  step="any"
+                  placeholder="Latitude (e.g. 41.8781)"
+                  value={newLat}
+                  onChange={(e) => setNewLat(e.target.value)}
+                  className="bg-app-surface border border-border-default rounded-btn px-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus-visible:outline-none"
+                  required
+                />
+                <input
+                  type="number"
+                  step="any"
+                  placeholder="Longitude (e.g. -87.6298)"
+                  value={newLon}
+                  onChange={(e) => setNewLon(e.target.value)}
+                  className="bg-app-surface border border-border-default rounded-btn px-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus-visible:outline-none"
+                  required
+                />
+              </div>
+              <Button
+                type="submit"
+                variant="secondary"
+                size="sm"
+                disabled={isUpdating}
+                icon={<Plus className="w-3.5 h-3.5 stroke-[2]" />}
+              >
+                Add Location
+              </Button>
+            </form>
+          )}
+        </div>
       </Card>
     </div>
   );

@@ -282,3 +282,113 @@ export interface RouteDepartures {
   leave_now: DepartureSlot;
   method: string;
 }
+
+export interface AirportInfo {
+  iata: string;
+  name: string;
+  city: string;
+  country: string;
+  lat: number;
+  lon: number;
+}
+
+export interface FlightSlotWeather {
+  temperature_2m: number;
+  dew_point_2m: number;
+  dewpoint_spread_c: number;
+  relative_humidity_2m: number;
+  precipitation: number;
+  precipitation_probability: number;
+  wind_speed_10m: number;
+  wind_gusts_10m: number;
+  gust_factor_kmh: number;
+  cloud_cover_low: number;
+  surface_pressure: number;
+  pressure_drop_3h_hpa: number;
+  precip_roll_6h_mm: number;
+  visibility: number;
+  cape: number;
+  weather_code: number;
+}
+
+export interface FlightTimelineSlot {
+  departure_utc: string;
+  arrival_utc: string;
+  ml_probability_pct: number | null;
+  icao_risk_pct: number;
+  risk_level: 'Low' | 'Moderate' | 'High';
+  primary_hazard: string;
+  orig_visibility_m: number;
+  dest_visibility_m: number;
+  orig_gusts_kmh: number;
+  dest_gusts_kmh: number;
+  orig_cape_jkg: number;
+  dest_cape_jkg: number;
+}
+
+export interface FlightShapDriver {
+  feature: string;
+  display_name: string;
+  description: string;
+  feature_value: number;
+  shap_value: number;
+  direction: 'increases_risk' | 'reduces_risk';
+}
+
+export interface FlightPredictionResponse {
+  status: string;
+  ml_model_available: boolean;
+  prediction_mode: 'trained_ml' | 'icao_meteorological_rules';
+  ml_setup_notice: string | null;
+  flight: {
+    origin: AirportInfo;
+    destination: AirportInfo;
+    distance_km: number;
+    estimated_flight_hours: number;
+    departure_utc: string;
+    arrival_utc: string;
+  };
+  selected_slot: {
+    origin_weather: FlightSlotWeather;
+    destination_weather: FlightSlotWeather;
+    icao_assessment: {
+      method: string;
+      disruption_score_pct: number;
+      risk_level: 'Low' | 'Moderate' | 'High';
+      cat_minimum_status: string;
+      hazards: string[];
+    };
+    ml_prediction: {
+      model_name: string;
+      benchmark_winner: string;
+      calibrated_probability_pct: number;
+      raw_score: number;
+      in_training_domain: boolean;
+      domain_note: string;
+      shap_drivers: FlightShapDriver[];
+    } | null;
+  };
+  ai_advisory: { provider: string; summary: string } | null;
+  best_departure_slot: FlightTimelineSlot;
+  highest_risk_slot: FlightTimelineSlot;
+  timeline: FlightTimelineSlot[];
+}
+
+export interface FlightBenchmarksResponse {
+  status: string;
+  dataset_summary: Record<string, any>;
+  model_comparison: Array<{
+    model: string;
+    roc_auc: number;
+    pr_auc: number;
+    brier_score: number;
+    brier_skill_pct: number;
+    log_loss: number;
+    recall_at_5pct_fpr: number;
+    train_sec: number;
+    infer_ms_per_1k: number;
+  }>;
+  top_shap_features: Array<{ feature: string; mean_abs_shap: number }>;
+  winner_model: string;
+  exported_cross_platform_model: string;
+}

@@ -4,11 +4,13 @@ import { Card } from '../ui/Card';
 import { Skeleton } from '../ui/Skeleton';
 import { useRouteDepartures } from '../../hooks/useWeather';
 import type { DepartureSlot } from '../../types/extra';
+import { formatPrecipitation, type PrecipUnit } from '../../lib/formatters';
 
 interface Props {
   origin: string;
   destination: string;
   mode: string;
+  precipitationUnit?: PrecipUnit;
 }
 
 /** Format a UTC timestamp in the route's local time using its UTC offset (independent of the viewer's zone). */
@@ -20,7 +22,12 @@ function localTime(ts: number, offsetS: number | null): string {
 const barColor = (s: DepartureSlot) =>
   s.max_rain_probability == null ? 'var(--color-border-subtle)' : s.max_rain_probability >= 60 ? '#dc2626' : s.max_rain_probability >= 30 ? '#f59e0b' : '#10b981';
 
-export const BestDepartureCard: React.FC<Props> = ({ origin, destination, mode }) => {
+export const BestDepartureCard: React.FC<Props> = ({
+  origin,
+  destination,
+  mode,
+  precipitationUnit = 'mm',
+}) => {
   const { data, isLoading, isError } = useRouteDepartures(origin, destination, mode);
   const off = data?.utc_offset_seconds ?? null;
   const best = data?.best;
@@ -55,10 +62,11 @@ export const BestDepartureCard: React.FC<Props> = ({ origin, destination, mode }
           >
             {data.slots.map((s) => {
               const isBest = s.depart_ts === best.depart_ts;
+              const rainAmt = formatPrecipitation(s.max_rain_mm_h, precipitationUnit);
               return (
                 <div
                   key={s.depart_ts}
-                  title={`${localTime(s.depart_ts, off)}: ${pct(s.max_rain_probability)} rain chance, ${s.max_rain_mm_h ?? '—'} mm/h`}
+                  title={`${localTime(s.depart_ts, off)}: ${pct(s.max_rain_probability)} rain chance, ${rainAmt.value} ${rainAmt.unit}/h`}
                   className={`flex-1 rounded-t-sm ${isBest ? 'ring-2 ring-accent ring-offset-1' : ''}`}
                   style={{ height: `${Math.max(6, s.max_rain_probability ?? 0)}%`, background: barColor(s) }}
                 />

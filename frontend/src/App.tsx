@@ -15,6 +15,7 @@ import { MicroclimatesPage } from './pages/MicroclimatesPage';
 import { FloodTwinPage } from './pages/FloodTwinPage';
 import { AlertsPage } from './pages/AlertsPage';
 import { BenchmarksPage } from './pages/BenchmarksPage';
+import { FlightPredictorPage } from './pages/FlightPredictorPage';
 import { SavedLocation } from './types';
 import { usePlatformSettings, useCurrentWeather } from './hooks/useWeather';
 import { classifyCode } from './landing/weatherTheme';
@@ -246,6 +247,7 @@ const AppContent: React.FC = () => {
                     lat: currentLocation.latitude,
                     lon: currentLocation.longitude,
                   }}
+                  temperatureUnit={temperatureUnit}
                 />
               }
             />
@@ -271,7 +273,7 @@ const AppContent: React.FC = () => {
                 />
               }
             />
-            <Route path="/admin" element={<AdminPage />} />
+            <Route path="/admin" element={<AdminPage temperatureUnit={temperatureUnit} />} />
             <Route
               path="/alerts"
               element={
@@ -280,8 +282,18 @@ const AppContent: React.FC = () => {
                 />
               }
             />
-            <Route path="/route" element={<RoutePage />} />
-            <Route path="/microclimates" element={<MicroclimatesPage />} />
+            <Route
+              path="/route"
+              element={<RoutePage temperatureUnit={temperatureUnit} precipitationUnit={precipitationUnit} />}
+            />
+            <Route
+              path="/flights"
+              element={<FlightPredictorPage temperatureUnit={temperatureUnit} precipitationUnit={precipitationUnit} />}
+            />
+            <Route
+              path="/microclimates"
+              element={<MicroclimatesPage temperatureUnit={temperatureUnit} precipitationUnit={precipitationUnit} />}
+            />
             <Route path="/flood-twin" element={<FloodTwinPage />} />
             <Route path="/benchmarks" element={<BenchmarksPage />} />
             <Route path="*" element={<Navigate to="/dashboard" replace />} />

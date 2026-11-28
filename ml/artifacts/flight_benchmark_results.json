@@ -1,0 +1,252 @@
+{
+  "dataset_summary": {
+    "source": "US BTS On-Time Performance (PREZIP) + Open-Meteo Historical Forecast API",
+    "target": "Weather-induced flight cancellation (Cancelled == 1 & CancellationCode == 'B')",
+    "months": [
+      "2023-12",
+      "2024-01",
+      "2024-07",
+      "2024-08"
+    ],
+    "hub_airports_count": 25,
+    "total_supervised_records": 684575,
+    "purged_embargo_records": 21474,
+    "train_observations": 482109,
+    "val_observations": 92734,
+    "test_observations": 88258,
+    "positive_rate_test_pct": 0.279,
+    "climatological_brier_score": 0.00309
+  },
+  "model_comparison": [
+    {
+      "model": "PyTorch Residual MLP",
+      "roc_auc": 0.7885,
+      "pr_auc": 0.0406,
+      "brier_score": 0.00313,
+      "brier_skill_pct": -1.51,
+      "log_loss": 0.0302,
+      "recall_at_5pct_fpr": 0.3455,
+      "train_sec": 137.81,
+      "infer_ms_per_1k": 3.29
+    },
+    {
+      "model": "XGBoost",
+      "roc_auc": 0.7581,
+      "pr_auc": 0.0392,
+      "brier_score": 0.00314,
+      "brier_skill_pct": -1.57,
+      "log_loss": 0.0309,
+      "recall_at_5pct_fpr": 0.313,
+      "train_sec": 47.74,
+      "infer_ms_per_1k": 17.16
+    },
+    {
+      "model": "CatBoost",
+      "roc_auc": 0.7767,
+      "pr_auc": 0.0255,
+      "brier_score": 0.00315,
+      "brier_skill_pct": -2.03,
+      "log_loss": 0.031,
+      "recall_at_5pct_fpr": 0.3171,
+      "train_sec": 113.08,
+      "infer_ms_per_1k": 0.72
+    },
+    {
+      "model": "HistGradientBoosting",
+      "roc_auc": 0.7289,
+      "pr_auc": 0.0172,
+      "brier_score": 0.00319,
+      "brier_skill_pct": -3.19,
+      "log_loss": 0.0308,
+      "recall_at_5pct_fpr": 0.2846,
+      "train_sec": 26.72,
+      "infer_ms_per_1k": 21.09
+    },
+    {
+      "model": "Extra Trees",
+      "roc_auc": 0.7279,
+      "pr_auc": 0.0131,
+      "brier_score": 0.0032,
+      "brier_skill_pct": -3.53,
+      "log_loss": 0.0315,
+      "recall_at_5pct_fpr": 0.3415,
+      "train_sec": 93.0,
+      "infer_ms_per_1k": 17.33
+    },
+    {
+      "model": "Logistic Regression",
+      "roc_auc": 0.6958,
+      "pr_auc": 0.0113,
+      "brier_score": 0.00326,
+      "brier_skill_pct": -5.67,
+      "log_loss": 0.0322,
+      "recall_at_5pct_fpr": 0.2683,
+      "train_sec": 4.59,
+      "infer_ms_per_1k": 0.32
+    },
+    {
+      "model": "Random Forest",
+      "roc_auc": 0.7584,
+      "pr_auc": 0.0112,
+      "brier_score": 0.0032,
+      "brier_skill_pct": -3.63,
+      "log_loss": 0.0319,
+      "recall_at_5pct_fpr": 0.1626,
+      "train_sec": 238.24,
+      "infer_ms_per_1k": 14.15
+    },
+    {
+      "model": "Climatology Baseline (Train Base Rate)",
+      "roc_auc": 0.7284,
+      "pr_auc": 0.0061,
+      "brier_score": 0.00309,
+      "brier_skill_pct": 0.0,
+      "log_loss": 0.0294,
+      "recall_at_5pct_fpr": 0.0,
+      "train_sec": 0.0,
+      "infer_ms_per_1k": 0.0
+    },
+    {
+      "model": "LightGBM",
+      "roc_auc": 0.6823,
+      "pr_auc": 0.0053,
+      "brier_score": 0.00351,
+      "brier_skill_pct": -13.62,
+      "log_loss": 0.0333,
+      "recall_at_5pct_fpr": 0.0732,
+      "train_sec": 8.43,
+      "infer_ms_per_1k": 0.43
+    },
+    {
+      "model": "ICAO Physical Heuristic Rules",
+      "roc_auc": 0.5859,
+      "pr_auc": 0.0039,
+      "brier_score": 0.00584,
+      "brier_skill_pct": -89.05,
+      "log_loss": 0.0449,
+      "recall_at_5pct_fpr": 0.061,
+      "train_sec": 0.0,
+      "infer_ms_per_1k": 0.0
+    }
+  ],
+  "top_shap_features": [
+    {
+      "feature": "month_cos",
+      "mean_abs_shap": 0.05298
+    },
+    {
+      "feature": "orig_cape_jkg",
+      "mean_abs_shap": 0.05034
+    },
+    {
+      "feature": "orig_pressure_hpa",
+      "mean_abs_shap": 0.04991
+    },
+    {
+      "feature": "month_sin",
+      "mean_abs_shap": 0.04395
+    },
+    {
+      "feature": "dep_hour_cos",
+      "mean_abs_shap": 0.04038
+    },
+    {
+      "feature": "dest_temp_c",
+      "mean_abs_shap": 0.03828
+    },
+    {
+      "feature": "dest_humidity_pct",
+      "mean_abs_shap": 0.03665
+    },
+    {
+      "feature": "dest_cape_jkg",
+      "mean_abs_shap": 0.03589
+    },
+    {
+      "feature": "dest_dewpoint_spread_c",
+      "mean_abs_shap": 0.03034
+    },
+    {
+      "feature": "route_distance_km",
+      "mean_abs_shap": 0.01933
+    },
+    {
+      "feature": "orig_pressure_drop_3h_hpa",
+      "mean_abs_shap": 0.01697
+    },
+    {
+      "feature": "dest_pressure_drop_3h_hpa",
+      "mean_abs_shap": 0.01507
+    },
+    {
+      "feature": "orig_temp_c",
+      "mean_abs_shap": 0.01479
+    },
+    {
+      "feature": "dep_hour_sin",
+      "mean_abs_shap": 0.01363
+    },
+    {
+      "feature": "dest_wind_gusts_kmh",
+      "mean_abs_shap": 0.01199
+    },
+    {
+      "feature": "dest_gust_factor_kmh",
+      "mean_abs_shap": 0.01175
+    },
+    {
+      "feature": "orig_humidity_pct",
+      "mean_abs_shap": 0.01157
+    },
+    {
+      "feature": "dest_wind_speed_kmh",
+      "mean_abs_shap": 0.0107
+    },
+    {
+      "feature": "dest_visibility_m",
+      "mean_abs_shap": 0.01064
+    },
+    {
+      "feature": "orig_dewpoint_spread_c",
+      "mean_abs_shap": 0.01022
+    },
+    {
+      "feature": "orig_visibility_m",
+      "mean_abs_shap": 0.0097
+    },
+    {
+      "feature": "orig_gust_factor_kmh",
+      "mean_abs_shap": 0.00918
+    },
+    {
+      "feature": "orig_wind_gusts_kmh",
+      "mean_abs_shap": 0.00726
+    },
+    {
+      "feature": "orig_wind_speed_kmh",
+      "mean_abs_shap": 0.00711
+    },
+    {
+      "feature": "orig_cloud_low_pct",
+      "mean_abs_shap": 0.00544
+    },
+    {
+      "feature": "orig_precip_roll_6h_mm",
+      "mean_abs_shap": 0.00477
+    },
+    {
+      "feature": "dest_cloud_low_pct",
+      "mean_abs_shap": 0.00359
+    },
+    {
+      "feature": "orig_precip_mm",
+      "mean_abs_shap": 0.0023
+    },
+    {
+      "feature": "dest_precip_mm",
+      "mean_abs_shap": 0.00153
+    }
+  ],
+  "winner_model": "PyTorch Residual MLP",
+  "exported_cross_platform_model": "XGBoost (flight_cancellation_xgb.json)"
+}

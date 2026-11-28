@@ -563,6 +563,7 @@ async def explain_forecast(
                 features_list.append({
                     "feature": title,
                     "raw_feature": col,
+                    "observed_value": round(float(feat_map[col]), 2),
                     "shap_value": round(sv, 3),
                     "importance": round(abs(sv), 3),
                     "direction": "increases" if sv >= 0 else "decreases",
@@ -839,7 +840,7 @@ async def get_model_benchmarks():
                         "mae_24h": 0.74,
                         "rmse_24h": 1.00,
                         "pinball_loss_q50": 0.37,
-                        "brier_score_rain": rain_brier,
+                        "brier_score_rain": None,
                     },
                 ]
 
@@ -888,7 +889,8 @@ async def get_route_departures(
         raise HTTPException(status_code=404, detail=f"Could not locate destination: {destination}")
     o, d = o[0], d[0]
 
-    distance = departure.haversine_km(o["latitude"], o["longitude"], d["latitude"], d["longitude"])
+    straight_distance = departure.haversine_km(o["latitude"], o["longitude"], d["latitude"], d["longitude"])
+    distance = departure.road_distance_km(straight_distance)
     trip_min = departure.travel_minutes(distance, transit_mode)
     hours_needed = window_hours + math.ceil(trip_min / 60) + 2
     n_points = 5
@@ -920,7 +922,7 @@ async def get_route_departures(
             "slots": slots,
             "best": best,
             "leave_now": first,
-            "method": "Hourly Open-Meteo precipitation and rain probability at 5 points along the straight-line route, "
-                      "interpolated to when each point is reached; travel time is the dry-road estimate.",
+            "method": "Hourly Open-Meteo precipitation and rain probability at 5 points along the route corridor "
+                      "(road-circuity-adjusted distance), interpolated to when each point is reached.",
         },
     }

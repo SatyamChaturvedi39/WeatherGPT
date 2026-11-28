@@ -137,3 +137,26 @@ export function useForecastVerification(days = 30) {
 export function useBenchmarks() {
   return useQuery({ queryKey: ['benchmarks'], queryFn: api.getBenchmarks, staleTime: Infinity });
 }
+
+export function useFlightAirports() {
+  return useQuery({ queryKey: ['flight', 'airports'], queryFn: api.getFlightAirports, staleTime: Infinity });
+}
+
+export function useFlightPrediction(origin: string, destination: string, departureTime?: string, enabled = true) {
+  return useQuery({
+    queryKey: ['flight', 'predict', origin, destination, departureTime ?? ''],
+    queryFn: () => api.predictFlightCancellation(origin, destination, departureTime),
+    enabled: enabled && origin.trim().length >= 2 && destination.trim().length >= 2,
+    staleTime: 1000 * 60 * 10,
+    retry: false,
+  });
+}
+
+export function useFlightBenchmarks() {
+  return useQuery({
+    queryKey: ['flight', 'benchmarks'],
+    queryFn: api.getFlightBenchmarks,
+    staleTime: 1000 * 60 * 30,
+    retry: false,
+  });
+}

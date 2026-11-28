@@ -10,6 +10,14 @@ import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { useMicroclimates } from '../hooks/useWeather';
 import { riskColor, severityVariant } from '../lib/severity';
 import type { Microclimate } from '../types/extra';
+import {
+  formatPrecipitation,
+  formatTemperature,
+  tempSymbol,
+  toTempDelta,
+  type PrecipUnit,
+  type TempUnit,
+} from '../lib/formatters';
 
 const RISK_ORDER = ['Critical', 'Severe', 'High', 'Moderate', 'Elevated', 'Low', 'Minimal'];
 const rank = (r: string) => {
@@ -54,7 +62,15 @@ function ZoneMap({ zones, selected, onSelect }: { zones: Microclimate[]; selecte
   );
 }
 
-export const MicroclimatesPage: React.FC = () => {
+interface MicroclimatesPageProps {
+  temperatureUnit?: TempUnit;
+  precipitationUnit?: PrecipUnit;
+}
+
+export const MicroclimatesPage: React.FC<MicroclimatesPageProps> = ({
+  temperatureUnit = 'celsius',
+  precipitationUnit = 'mm',
+}) => {
   const { data, isLoading, isError, refetch, dataUpdatedAt, isFetching } = useMicroclimates();
   const [filter, setFilter] = useState('all');
   const [selected, setSelected] = useState<string | null>(null);
@@ -66,9 +82,10 @@ export const MicroclimatesPage: React.FC = () => {
   const sel = zones.find((z) => z.id === selected) ?? zones[0];
 
   const temps = zones.map((z) => z.temperature);
-  const spread = temps.length ? Math.max(...temps) - Math.min(...temps) : 0;
+  const spread = temps.length ? toTempDelta(Math.max(...temps) - Math.min(...temps), temperatureUnit) : 0;
   const highRisk = zones.filter((z) => rank(z.flood_risk) <= 2).length;
   const raincoats = zones.filter((z) => z.raincoat_recommended).length;
+  const unitSym = tempSymbol(temperatureUnit);
 
   return (
     <div className="space-y-6">
@@ -84,7 +101,7 @@ export const MicroclimatesPage: React.FC = () => {
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatTile loading={isLoading} label="Zones monitored" value={zones.length} icon={<MapPinned className="h-4 w-4" />} trendText="Bengaluru registry" />
-        <StatTile loading={isLoading} label="City temp spread" value={spread.toFixed(1)} unit="°C" icon={<Mountain className="h-4 w-4" />} trendText="elevation + urban heat" />
+        <StatTile loading={isLoading} label="City temp spread" value={spread.toFixed(1)} unit={unitSym} icon={<Mountain className="h-4 w-4" />} trendText="elevation + urban heat" />
         <StatTile loading={isLoading} label="High flood-risk zones" value={highRisk} icon={<Droplets className="h-4 w-4" />} trendText="critical / severe / high" />
         <StatTile loading={isLoading} label="Raincoat advised" value={raincoats} unit={`of ${zones.length}`} icon={<Umbrella className="h-4 w-4" />} trendText="zones right now" />
       </div>
@@ -110,10 +127,10 @@ export const MicroclimatesPage: React.FC = () => {
               </div>
               <div className="grid grid-cols-2 gap-3 text-sm">
                 {[
-                  ['Temperature', `${sel.temperature.toFixed(1)}°C`],
+                  ['Temperature', `${formatTemperature(sel.temperature, temperatureUnit).value}${unitSym}`],
                   ['Humidity', `${sel.humidity}%`],
                   ['Rain chance', sel.rain_probability == null ? '—' : `${sel.rain_probability}%`],
-                  ['Rain rate', `${sel.precipitation_rate} mm/h`],
+                  ['Rain rate', `${formatPrecipitation(sel.precipitation_rate, precipitationUnit).value} ${precipitationUnit}/h`],
                   ['Elevation', `${sel.elevation} m (${sel.elevation_delta_m > 0 ? '+' : ''}${sel.elevation_delta_m})`],
                   ['AQI', sel.aqi == null ? '—' : String(sel.aqi)],
                 ].map(([k, v]) => (
@@ -170,7 +187,7 @@ export const MicroclimatesPage: React.FC = () => {
                 <Badge size="sm" variant={severityVariant(z.flood_risk)}>{z.flood_risk}</Badge>
               </div>
               <div className="mt-2 flex gap-4 text-xs tabular-nums text-text-secondary">
-                <span>{z.temperature.toFixed(1)}°</span>
+                <span>{formatTemperature(z.temperature, temperatureUnit).value}°</span>
                 <span>{z.rain_probability == null ? '—' : `${z.rain_probability}%`} rain</span>
                 <span>AQI {z.aqi ?? '—'}</span>
               </div>

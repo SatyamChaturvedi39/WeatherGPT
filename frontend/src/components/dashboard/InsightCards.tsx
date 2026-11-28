@@ -2,7 +2,6 @@ import React from 'react';
 import { Leaf, Cpu, AlertCircle } from 'lucide-react';
 import { Card } from '../ui/Card';
 import { Badge } from '../ui/Badge';
-import { Skeleton } from '../ui/Skeleton';
 import { useAirQuality, useMlPrediction } from '../../hooks/useWeather';
 import { severityVariant } from '../../lib/severity';
 
@@ -17,7 +16,15 @@ export const AirQualityCard: React.FC<Loc> = ({ lat, lon }) => {
   const { data, isLoading, isError } = useAirQuality(lat, lon);
   return (
     <Card title="Air quality" subtitle="US AQI · Open-Meteo air-quality model" headerAction={<Leaf className="h-4 w-4 text-text-muted" />}>
-      {isLoading && <Skeleton className="h-28 w-full" />}
+      {isLoading && (
+        <div className="h-28 w-full rounded-btn bg-app-subtle/50 border border-border-subtle/60 p-4 flex flex-col items-center justify-center gap-2 text-center">
+          <div className="flex items-center gap-2 text-xs font-medium text-text-secondary">
+            <span className="w-2 h-2 rounded-full bg-blue-500 animate-ping" />
+            <span>Fetching Open-Meteo CAMS Air-Quality Data...</span>
+          </div>
+          <p className="text-2xs text-text-muted">Ingesting particulate matter (PM2.5, PM10), NO₂, and ozone models</p>
+        </div>
+      )}
       {isError && <p className="text-sm text-text-muted">Air-quality data unavailable.</p>}
       {data && (
         <div className="space-y-3">
@@ -50,11 +57,26 @@ export const AirQualityCard: React.FC<Loc> = ({ lat, lon }) => {
   );
 };
 
-export const MlPredictionCard: React.FC<Loc> = ({ lat, lon }) => {
+interface MlCardProps extends Loc {
+  temperatureUnit?: 'celsius' | 'fahrenheit';
+}
+
+export const MlPredictionCard: React.FC<MlCardProps> = ({ lat, lon, temperatureUnit = 'celsius' }) => {
   const { data, isLoading, isError, error } = useMlPrediction(lat, lon);
+  const toUnit = (c: number) => (temperatureUnit === 'fahrenheit' ? (c * 9) / 5 + 32 : c);
+  const toDelta = (dc: number) => (temperatureUnit === 'fahrenheit' ? dc * 1.8 : dc);
+  const uSym = temperatureUnit === 'fahrenheit' ? '°F' : '°C';
   return (
     <Card title="XGBoost T+24h prediction" subtitle="WeatherGPT's own trained models, with conformal interval" headerAction={<Cpu className="h-4 w-4 text-text-muted" />}>
-      {isLoading && <Skeleton className="h-28 w-full" />}
+      {isLoading && (
+        <div className="h-28 w-full rounded-btn bg-app-subtle/50 border border-border-subtle/60 p-4 flex flex-col items-center justify-center gap-2 text-center">
+          <div className="flex items-center gap-2 text-xs font-medium text-text-secondary">
+            <span className="w-2 h-2 rounded-full bg-indigo-500 animate-ping" />
+            <span>Fetching Open-Meteo Observations & Running XGBoost...</span>
+          </div>
+          <p className="text-2xs text-text-muted">Computing 24h point prediction, quantile distributions, and calibrated conformal interval</p>
+        </div>
+      )}
       {isError && (
         <div className="flex items-start gap-2 rounded-btn bg-app-subtle p-3 text-xs text-text-secondary">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" />
@@ -67,13 +89,13 @@ export const MlPredictionCard: React.FC<Loc> = ({ lat, lon }) => {
       {data && (
         <div className="space-y-3">
           <div className="flex items-end gap-2">
-            <span className="text-stat font-semibold tabular-nums text-text-primary">{data.point_temperature_c.toFixed(1)}</span>
-            <span className="pb-1 text-xs text-text-muted">°C tomorrow, this hour</span>
+            <span className="text-stat font-semibold tabular-nums text-text-primary">{toUnit(data.point_temperature_c).toFixed(1)}</span>
+            <span className="pb-1 text-xs text-text-muted">{uSym} tomorrow, this hour</span>
           </div>
           <div className="rounded-btn bg-app-subtle p-3 text-xs text-text-secondary">
             80% interval{' '}
             <strong className="tabular-nums text-text-primary">
-              {data.split_conformal_interval_80.calibrated_lower_c.toFixed(1)}° – {data.split_conformal_interval_80.calibrated_upper_c.toFixed(1)}°
+              {toUnit(data.split_conformal_interval_80.calibrated_lower_c).toFixed(1)}° – {toUnit(data.split_conformal_interval_80.calibrated_upper_c).toFixed(1)}°
             </strong>{' '}
             · {data.split_conformal_interval_80.calibrated_empirical_coverage_pct}% tested coverage
           </div>
@@ -97,10 +119,10 @@ export const MlPredictionCard: React.FC<Loc> = ({ lat, lon }) => {
           )}
           {data.point_forecast_method?.method === 'nwp_corrected' ? (
             <p className="text-2xs text-text-muted">
-              Uses Open-Meteo&apos;s forecast ({data.point_forecast_method.nwp_forecast_c?.toFixed(1)}°), corrected by its
+              Uses Open-Meteo&apos;s forecast ({toUnit(data.point_forecast_method.nwp_forecast_c ?? 0).toFixed(1)}°), corrected by its
               average error over the last {data.point_forecast_method.nwp_bias_window_days} days
               ({(data.point_forecast_method.nwp_recent_bias_c ?? 0) > 0 ? '+' : ''}
-              {data.point_forecast_method.nwp_recent_bias_c?.toFixed(2)}°).
+              {toDelta(data.point_forecast_method.nwp_recent_bias_c ?? 0).toFixed(2)}°).
             </p>
           ) : (
             data.point_forecast_method && (

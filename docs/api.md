@@ -1,46 +1,66 @@
-# WeatherGPT API Reference
+# WeatherGPT REST API Reference
 
-All endpoints are hosted under `/api/v1` and auto-documented via Swagger UI at `/docs`.
+All endpoints are served by FastAPI (`backend/app/main.py`), running locally at `http://127.0.0.1:8000` with auto-generated Swagger UI at `/docs` and OpenAPI JSON at `/openapi.json`. The Vite dev server proxies `/api/*` requests during local development.
 
-## Endpoints
+## System
 
-### 1. Health
-`GET /api/v1/health`
-Returns system status, active database state, and environment details.
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/health` | Basic service health payload |
+| `GET` | `/` | Root service metadata and `/docs` pointer |
 
-### 2. Current Conditions
-`GET /api/v1/forecast/current?lat={lat}&lon={lon}`
-Returns observed temperature, precipitation, pressure, wind, and anomaly flags.
+## Forecast, Physics & ML (`/api/forecast`)
 
-### 3. Forecast
-`GET /api/v1/forecast?lat={lat}&lon={lon}&horizon={hours}`
-Returns hourly forecast intervals with P10, P50, and P90 uncertainty bands and precipitation probability.
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/forecast/bundle?lat=&lon=&hours=` | Combined current telemetry, hourly interval ribbon, and daily summary |
+| `GET` | `/api/forecast/current?lat=&lon=` | Live Open-Meteo current observations with TTL caching |
+| `GET` | `/api/forecast/hourly?lat=&lon=&hours=` | Hourly forecast with calibrated `[P10, P90]` interval bounds & ECMWF ensemble spread |
+| `GET` | `/api/forecast/daily?lat=&lon=&days=` | Multi-day daily temperature & precipitation outlook |
+| `GET` | `/api/forecast/geocode?query=&count=` | Place & Bengaluru microclimate geocoder (`Open-Meteo Geocoding` + curated aliases) |
+| `GET` | `/api/forecast/ml-prediction?lat=&lon=` | Live `T+24h` point/NWP-blended prediction, raw quantiles, and Split Conformal 80% interval |
+| `GET` | `/api/forecast/explain?lat=&lon=` | Real-time TreeSHAP attributions + observed feature values (`XGBoost Point T+24h`) |
+| `GET` | `/api/forecast/route?origin=&destination=&steps=&transit_mode=` | Multi-modal commute corridor with road-circuity distance (`1.40x`/`1.20x`), traffic speeds, waypoints, and AASHTO stopping metrics |
+| `GET` | `/api/forecast/route/departures?origin=&destination=&transit_mode=&window_hours=` | Scans 15-minute departure slots over the next `window_hours` along road-adjusted corridor duration to pick the driest departure |
+| `GET` | `/api/forecast/aqi?lat=&lon=` | Live Open-Meteo Air Quality (`US AQI`, `PM2.5`, `PM10`, `NO2`, `O3`) |
+| `GET` | `/api/forecast/bangalore/microclimates` | 22 coordinate-deduplicated Bengaluru zones with lapse-rate downscaled temperatures |
+| `GET` | `/api/forecast/benchmarks` | Weather model benchmark metrics, quantile calibration curve & feature ablation results from `ml/artifacts/benchmark_results.json` (`503` if absent) |
 
-### 4. Forecast Explainability
-`GET /api/v1/forecast/explain?lat={lat}&lon={lon}&variable={var}&horizon={hours}`
-Returns top SHAP feature attributions and a natural-language explanation.
+## Flight Cancellation Predictor (`/api/flight`)
 
-### 5. Risk Alerts
-`GET /api/v1/alerts?lat={lat}&lon={lon}&activity={activity}`
-Calculates 0-100 risk score, level (Low, Moderate, High), and contributing weather factors.
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/flight/airports` | Curated Indian & global hub airports for fast lookup |
+| `GET` | `/api/flight/predict?origin=&destination=&departure_time=` | Evaluates flight disruption using IATA codes or free-text city/place names; returns calibrated XGBoost + Isotonic probability & TreeSHAP drivers when `ml/artifacts/flight_*` files exist, alongside ICAO runway rules and a 48-slot (6-day, 3-hourly) timeline |
+| `GET` | `/api/flight/benchmarks` | Multi-model leaderboard and global SHAP importances from `ml/artifacts/flight_benchmark_results.json` (`503` if Colab artifacts are absent) |
 
-### 6. Grounded Chat
-`POST /api/v1/chat`
-Payload:
-```json
-{
-  "session_id": "session-123",
-  "message": "Is it safe to run outside?",
-  "lat": 12.9716,
-  "lon": 77.5946,
-  "activity": "running"
-}
-```
+## Urban Flood Digital Twin (`/api/flood`)
 
-### 7. Settings
-- `GET /api/v1/settings`: Fetch user units, active activity, and saved locations.
-- `PUT /api/v1/settings`: Update settings and synchronize locations.
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/flood/twin?hours=&scenario_mm=` | Monte Carlo stormwater simulation across 22 unique Bengaluru zones with optional cloudburst stress testing and crowd-report assimilation |
+| `GET` | `/api/flood/reports` | Recent citizen road-weather & waterlogging reports stored in SQLite |
+| `POST` | `/api/flood/reports` | Submit a crowdsourced `dry`, `raining`, `heavy_rain`, or `waterlogged` report (by `zone_id` or coordinates, rate-limited) |
 
-### 8. Admin & Ops Status
-`GET /api/v1/admin/status`
-Returns ingestion logs, observation row counts, pipeline status, and model cross-validation benchmarks.
+## Conversational RAG (`/api/chat`)
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `POST` | `/api/chat/` | Accepts `message`, optional conversation `history`, and active `location`; routes commute raincoat, flight risk, outdoor exercise, and city comparison queries through grounded engines with optional Groq/Gemini LLM synthesis |
+
+## Alerts & Push Notifications (`/api/alerts`, `/api/notifications`)
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/alerts/?lat=&lon=` | Multi-hazard risk scoring & activity suitability indices (`running`, `commuting`, `aviation_drone`, `hiking`) |
+| `GET` | `/api/alerts/history?lat=&lon=&days=` | Persistent multi-day alert episode log (SQLite) |
+| `GET` | `/api/notifications/vapid-public-key` | Public VAPID key for browser push alerts (requires `pywebpush`) |
+| `POST` | `/api/notifications/subscribe` · `unsubscribe` · `status` · `test` | Web Push subscription management |
+
+## Settings & Operations (`/api/settings`, `/api/admin`)
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` / `POST` | `/api/settings/` | Read/update unit preferences (`celsius`/`fahrenheit`, `mm`/`inch`), active activity, and saved locations |
+| `GET` | `/api/admin/metrics` | Model artifact status, Open-Meteo reachability, SQLite vs optional PostgreSQL state, and cache telemetry |
+| `GET` | `/api/admin/verification?days=` | Live `T+24h` forecast accuracy leaderboard (`MAE`, `RMSE`, `Bias`, rain `Brier Score`) scored against elapsed Open-Meteo actuals |
