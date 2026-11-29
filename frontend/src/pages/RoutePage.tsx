@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Navigation, MapPin, Flag, Umbrella, Timer, ShieldCheck, Route as RouteIcon, AlertTriangle, Loader2 } from 'lucide-react';
+import { Navigation, MapPin, Flag, Umbrella, Timer, ShieldCheck, Route as RouteIcon, AlertTriangle, Loader2, ArrowLeftRight } from 'lucide-react';
 import { PageHeader } from '../components/layout/PageHeader';
 import { Card } from '../components/ui/Card';
 import { StatTile } from '../components/ui/StatTile';
@@ -11,6 +11,7 @@ import { useRouteForecast } from '../hooks/useWeather';
 import { scoreVariant } from '../lib/severity';
 import { iconForCode } from '../landing/weatherTheme';
 import { BestDepartureCard } from '../components/route/BestDepartureCard';
+import { RouteMap } from '../components/route/RouteMap';
 import {
   formatPrecipitation,
   formatTemperature,
@@ -29,9 +30,19 @@ const MODES = [
 
 const EXAMPLES: Array<[string, string]> = [
   ['Vimanapura', 'Koramangala'],
+  ['Koramangala', 'Nandi Hills'],
   ['Whitefield', 'MG Road'],
   ['Electronic City', 'Hebbal'],
 ];
+
+const fmtDuration = (mins: number): { value: string; unit: string } => {
+  if (mins >= 60) {
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return { value: m ? `${h}h ${m}m` : `${h}h`, unit: '' };
+  }
+  return { value: String(mins), unit: 'min' };
+};
 
 const inputCls =
   'w-full rounded-input border border-border-default bg-app-surface px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none';
@@ -78,13 +89,14 @@ export const RoutePage: React.FC<RoutePageProps> = ({
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Transit Safety · Corridor Shield"
         title="Route Rain Shield"
-        subtitle="Weather along your commute corridor, raincoat advice and wet-road braking physics."
+        subtitle="Weather along your commute corridor, interactive OpenStreetMap route geometry, and wet-road braking physics."
       />
 
       <Card>
         <form
-          className="grid gap-3 md:grid-cols-[1fr_1fr_auto_auto] md:items-end"
+          className="grid gap-3 md:grid-cols-[1fr_auto_1fr_auto_auto] md:items-end"
           onSubmit={(e) => {
             e.preventDefault();
             run();
@@ -94,6 +106,19 @@ export const RoutePage: React.FC<RoutePageProps> = ({
             <span className="flex items-center gap-1 text-xs text-text-secondary"><MapPin className="h-3 w-3" /> From</span>
             <input className={inputCls} value={origin} onChange={(e) => setOrigin(e.target.value)} placeholder="e.g. Indiranagar" />
           </label>
+          <button
+            type="button"
+            onClick={() => {
+              setOrigin(destination);
+              setDestination(origin);
+              run(destination, origin);
+            }}
+            title="Swap origin and destination"
+            aria-label="Swap origin and destination"
+            className="mb-0.5 flex h-9 w-9 items-center justify-center rounded-btn border border-border-default bg-app-subtle text-text-secondary hover:text-text-primary"
+          >
+            <ArrowLeftRight className="h-4 w-4" />
+          </button>
           <label className="space-y-1">
             <span className="flex items-center gap-1 text-xs text-text-secondary"><Flag className="h-3 w-3" /> To</span>
             <input className={inputCls} value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="e.g. Koramangala" />
@@ -162,8 +187,20 @@ export const RoutePage: React.FC<RoutePageProps> = ({
           </div>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatTile label="Est. road distance" value={data.total_distance_km.toFixed(1)} unit="km" trendText={`${data.transit_type} · circuity-adjusted`} icon={<RouteIcon className="h-4 w-4" />} />
-        <StatTile label="Est. travel time" value={data.estimated_drive_mins} unit="min" trendText={data.transit_mode} icon={<Timer className="h-4 w-4" />} />
+        <StatTile
+          label="Road corridor distance"
+          value={data.total_distance_km.toFixed(1)}
+          unit="km"
+          trendText={`${data.transit_type} · ${data.route_source === 'osrm_road_network' ? 'OpenStreetMap OSRM' : 'circuity-adjusted'}`}
+          icon={<RouteIcon className="h-4 w-4" />}
+        />
+        <StatTile
+          label="Est. travel time"
+          value={fmtDuration(data.estimated_drive_mins).value}
+          unit={fmtDuration(data.estimated_drive_mins).unit}
+          trendText={`${data.estimated_drive_mins} mins total · ${data.transit_mode}`}
+          icon={<Timer className="h-4 w-4" />}
+        />
         <StatTile label="Safety score" value={data.safety_score} unit="/100" trendText={data.safety_status} icon={<ShieldCheck className="h-4 w-4" />} />
         <StatTile
           label={isPedestrian ? 'Rain gear status' : 'Rain braking penalty'}
@@ -173,6 +210,8 @@ export const RoutePage: React.FC<RoutePageProps> = ({
           icon={<AlertTriangle className="h-4 w-4" />}
         />
       </div>
+
+      <RouteMap data={data} temperatureUnit={temperatureUnit} precipitationUnit={precipitationUnit} />
 
       <BestDepartureCard origin={submitted.o} destination={submitted.d} mode={submitted.m} precipitationUnit={precipitationUnit} />
 
@@ -192,7 +231,7 @@ export const RoutePage: React.FC<RoutePageProps> = ({
                     <div>
                       <div className="text-sm font-medium text-text-primary">{w.name}</div>
                       <div className="text-2xs text-text-muted tabular-nums">
-                        {w.distance_km.toFixed(1)} km · ETA +{w.eta_mins} min
+                        {w.distance_km.toFixed(1)} km · ETA +{w.eta_mins >= 60 ? `${Math.floor(w.eta_mins / 60)}h ${w.eta_mins % 60}m` : `${w.eta_mins} min`}
                       </div>
                     </div>
                     <div className="flex items-center gap-3 text-xs text-text-secondary tabular-nums">

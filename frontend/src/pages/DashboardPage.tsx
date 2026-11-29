@@ -158,6 +158,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     <div className="space-y-6">
       {/* Page Title & Last Updated */}
       <PageHeader
+        eyebrow="Overview & Uncertainty Matrix"
         title={`Weather Overview — ${location.name}`}
         subtitle="Calibrated uncertainty forecasts and personalized outdoor activity guidance."
         updatedAt={current?.timestamp}
@@ -226,7 +227,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       ) : null}
 
       {/* 1. Risk Summary Strip */}
-      <div className="bg-app-surface border border-border-subtle rounded-card p-4 shadow-card">
+      <div className="bg-app-surface/85 backdrop-blur-md border border-border-subtle/90 rounded-2xl p-4 sm:p-5 shadow-card">
         {alertsLoading ? (
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">

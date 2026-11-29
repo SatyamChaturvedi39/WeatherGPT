@@ -65,7 +65,7 @@ export const Sidebar: React.FC<{ skyLabel?: string }> = ({ skyLabel }) => {
   return (
     <>
       {/* Desktop & Tablet Sidebar */}
-      <aside className="hidden md:flex flex-col w-56 lg:w-60 border-r border-border-subtle bg-app-surface/50 p-3 shrink-0 min-h-[calc(100vh-3.5rem)]">
+      <aside className="hidden md:flex flex-col w-56 lg:w-60 border-r border-border-subtle/80 bg-app-surface/55 backdrop-blur-xl p-3 shrink-0 min-h-[calc(100vh-3.5rem)]">
         <nav className="space-y-1" aria-label="Main Navigation">
           {navItems.map((item) => (
             <NavLink
@@ -73,17 +73,17 @@ export const Sidebar: React.FC<{ skyLabel?: string }> = ({ skyLabel }) => {
               to={item.to}
               end={item.to === '/'}
               className={({ isActive }) =>
-                `group relative flex items-center gap-2.5 px-3 py-2 rounded-btn font-medium text-xs transition-colors duration-150 ${
+                `group relative flex items-center gap-2.5 px-3 py-2.5 rounded-xl font-medium text-xs transition-all duration-150 ${
                   isActive
-                    ? 'bg-accent/10 text-accent font-semibold'
-                    : 'text-text-secondary hover:text-text-primary hover:bg-app-subtle'
+                    ? 'bg-accent/12 text-accent font-semibold ring-1 ring-accent/20 shadow-sm'
+                    : 'text-text-secondary hover:text-text-primary hover:bg-app-surface/70'
                 }`
               }
             >
               {({ isActive }) => (
                 <>
                   {isActive && (
-                    <span className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r bg-accent" />
+                    <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r bg-accent" />
                   )}
                   <span className={`${isActive ? 'text-accent' : 'text-text-muted group-hover:text-text-secondary'}`}>
                     {item.icon}
@@ -95,7 +95,7 @@ export const Sidebar: React.FC<{ skyLabel?: string }> = ({ skyLabel }) => {
           ))}
         </nav>
 
-        <div className="mt-auto pt-4 border-t border-border-subtle px-3 py-2 text-2xs text-text-muted space-y-1">
+        <div className="mt-auto rounded-xl border border-border-subtle/80 bg-app-surface/65 backdrop-blur-md px-3 py-2.5 text-2xs text-text-muted space-y-1.5">
           {skyLabel && (
             <div className="flex items-center justify-between">
               <span>Panel tint</span>

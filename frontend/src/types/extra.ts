@@ -21,6 +21,8 @@ export interface RouteForecast {
   transit_type: string;
   transit_mode: string;
   total_distance_km: number;
+  route_source?: 'osrm_road_network' | 'circuity_fallback' | string;
+  path_coordinates?: Array<[number, number]>;
   estimated_drive_mins: number;
   estimated_drive_hours: number;
   safety_score: number;
@@ -290,6 +292,29 @@ export interface AirportInfo {
   country: string;
   lat: number;
   lon: number;
+  tz?: string;
+}
+
+export interface LiveAircraft {
+  icao24: string;
+  callsign: string;
+  origin_country: string;
+  on_ground: boolean;
+  altitude_m: number | null;
+  velocity_kmh: number | null;
+  heading_deg: number | null;
+  distance_from_airport_km: number;
+}
+
+export interface FlightLiveTrafficResponse {
+  status: string;
+  airport: AirportInfo;
+  source: string;
+  available: boolean;
+  captured_utc: string;
+  aircraft_count: number;
+  aircraft: LiveAircraft[];
+  note: string;
 }
 
 export interface FlightSlotWeather {

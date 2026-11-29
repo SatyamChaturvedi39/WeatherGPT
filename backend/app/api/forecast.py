@@ -889,14 +889,14 @@ async def get_route_departures(
         raise HTTPException(status_code=404, detail=f"Could not locate destination: {destination}")
     o, d = o[0], d[0]
 
-    straight_distance = departure.haversine_km(o["latitude"], o["longitude"], d["latitude"], d["longitude"])
-    distance = departure.road_distance_km(straight_distance)
+    road_route = await service.get_road_route(o["latitude"], o["longitude"], d["latitude"], d["longitude"])
+    distance = float(road_route["distance_km"])
     trip_min = departure.travel_minutes(distance, transit_mode)
     hours_needed = window_hours + math.ceil(trip_min / 60) + 2
     n_points = 5
     coords = [
-        (o["latitude"] + f * (d["latitude"] - o["latitude"]), o["longitude"] + f * (d["longitude"] - o["longitude"]))
-        for f in (i / (n_points - 1) for i in range(n_points))
+        (lat, lon)
+        for lat, lon, _ in service._sample_polyline_points(road_route["path_coordinates"], n_points)
     ]
     try:
         forecasts = await asyncio.gather(*(service.get_hourly_forecast(round(lat, 3), round(lon, 3), hours=hours_needed) for lat, lon in coords))
@@ -922,7 +922,7 @@ async def get_route_departures(
             "slots": slots,
             "best": best,
             "leave_now": first,
-            "method": "Hourly Open-Meteo precipitation and rain probability at 5 points along the route corridor "
-                      "(road-circuity-adjusted distance), interpolated to when each point is reached.",
+            "method": "Hourly Open-Meteo precipitation and rain probability at 5 points along the OSRM road corridor "
+                      "(with circuity-adjusted fallback), interpolated to when each point is reached.",
         },
     }

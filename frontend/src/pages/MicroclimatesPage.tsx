@@ -90,6 +90,7 @@ export const MicroclimatesPage: React.FC<MicroclimatesPageProps> = ({
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Bengaluru Spatial Downscaling"
         title="Bengaluru Microclimates"
         subtitle="Lapse-rate downscaled conditions per zone, with historical stormwater drainage vulnerability."
         updatedAt={dataUpdatedAt ? new Date(dataUpdatedAt) : null}

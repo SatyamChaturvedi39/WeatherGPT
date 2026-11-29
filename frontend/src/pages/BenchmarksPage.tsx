@@ -60,6 +60,7 @@ export const BenchmarksPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Evaluation & Hold-Out Metrics"
         title="Model Benchmarks"
         subtitle="Reproducible chronological hold-out evaluation of XGBoost against persistence and climatology baselines."
       />

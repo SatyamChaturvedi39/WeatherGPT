@@ -13,11 +13,13 @@ Features:
 - Hallucination guardrails and activity-aware advisory
 """
 
+from datetime import datetime, timedelta
 import math
 import re
 from typing import Any
 import httpx
 from app.core.config import get_settings
+from app.services import departure
 from app.services.weather import WeatherService
 from app.services.flight_predictor import FlightPredictorService, load_flight_ml_artifacts
 
@@ -42,7 +44,7 @@ class RAGService:
             flags=re.IGNORECASE,
         )
         c = re.sub(
-            r"\s+(?:weather|forecast|today|tomorrow|tonight|right\s+now|flight|flights|airport|this\s+week|next\s+week|this\s+weekend)$",
+            r"\s+(?:weather|forecast|today|tomorrow|tommorow|tmrw|tonight|morning|afternoon|evening|night|right\s+now|flight|flights|airport|this\s+week|next\s+week|this\s+weekend)$",
             "",
             c,
             flags=re.IGNORECASE,
@@ -62,9 +64,9 @@ class RAGService:
         q = query.strip()
         q_lower = q.lower()
 
-        # 1. Check Route Pattern: "from X to Y" (handles flights, trains, commutes, booking)
+        # 1. Check Route Pattern: "from X to Y" (stop cleanly before temporal/travel-condition clauses)
         route_match = re.search(
-            r"\bfrom\s+([A-Za-z\s]+?)\s+to\s+([A-Za-z\s]+?)(?:\?|\.|\,|$|\s+which|\s+on|\s+this|\s+right now)",
+            r"\bfrom\s+([A-Za-z\s]+?)\s+to\s+([A-Za-z\s]+?)(?:\?|\.|\,|$|\s+(?:which|on|this|next|right\s+now|today|tomorrow|tommorow|tmrw|tonight|morning|afternoon|evening|night|at\s+\d|around\s+\d|by\s+\d|will\s+i|should\s+i|do\s+i|via|using|if\s+i))",
             q,
             re.IGNORECASE,
         )
@@ -165,9 +167,13 @@ class RAGService:
         if any(token in q_lower for token in aviation_tokens):
             return "AVIATION_FLIGHT_DISRUPTION"
 
-        # Inter-city transit (>80 km) default to aviation/transit travel if multi-city
-        if distance_km > 80.0 and len(locations) >= 2:
-            if not any(t in q_lower for t in ["cycle", "bicycle", "walk", "hiking"]):
+        # Inter-city transit (>250 km) default to aviation/flight if multi-city and not road travel
+        road_vehicle_tokens = [
+            "scooter", "scooty", "activa", "bike", "motorcycle", "two-wheeler", "two wheeler",
+            "car", "cab", "auto", "drive", "driving", "ride", "riding", "road", "raincoat", "poncho", "commute"
+        ]
+        if distance_km > 250.0 and len(locations) >= 2:
+            if not any(t in q_lower for t in ["cycle", "bicycle", "walk", "hiking"] + road_vehicle_tokens):
                 return "AVIATION_FLIGHT_DISRUPTION"
 
         # 2. Road Commute / Raincoat / Waterlogging Intent
@@ -276,7 +282,7 @@ class RAGService:
                         "elevation": loc_match.get("elevation", 0),
                     }
                     curr = await self.weather_service.get_current_conditions(loc_match["latitude"], loc_match["longitude"])
-                    hourly = await self.weather_service.get_hourly_forecast(loc_match["latitude"], loc_match["longitude"], hours=24)
+                    hourly = await self.weather_service.get_hourly_forecast(loc_match["latitude"], loc_match["longitude"], hours=48)
                     resolved_context = {
                         "current": curr.get("current", {}),
                         "hourly": hourly.get("hourly", []),
@@ -297,7 +303,7 @@ class RAGService:
                             "elevation": loc2_match.get("elevation", 0),
                         }
                         curr2 = await self.weather_service.get_current_conditions(loc2_match["latitude"], loc2_match["longitude"])
-                        hourly2 = await self.weather_service.get_hourly_forecast(loc2_match["latitude"], loc2_match["longitude"], hours=24)
+                        hourly2 = await self.weather_service.get_hourly_forecast(loc2_match["latitude"], loc2_match["longitude"], hours=48)
                         secondary_context = {
                             "current": curr2.get("current", {}),
                             "hourly": hourly2.get("hourly", []),
@@ -330,10 +336,21 @@ class RAGService:
                 sources=sources,
             )
 
-        # Domain 2: Road Commute & Raincoat Engine (for local commutes <= 70 km)
+        # Domain 2: Road Commute & Raincoat Engine
         if intent == "ROAD_COMMUTE_RAINCOAT" and resolved_location and secondary_location:
+            road_route = None
+            try:
+                road_route = await self.weather_service.get_road_route(
+                    resolved_location["latitude"],
+                    resolved_location["longitude"],
+                    secondary_location["latitude"],
+                    secondary_location["longitude"],
+                )
+            except Exception:
+                road_route = None
             return self._generate_commute_raincoat_response(
-                resolved_location, resolved_context, secondary_location, secondary_context, sources, q_clean
+                resolved_location, resolved_context, secondary_location, secondary_context, sources, q_clean,
+                road_route=road_route,
             )
 
         # Domain 3: Multi-Day Outlook Engine
@@ -741,34 +758,39 @@ class RAGService:
         dest_ctx: dict[str, Any],
         sources: list[dict[str, Any]],
         query: str,
+        road_route: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """
         Hyper-local commute & raincoat recommendation engine.
-        Calculates sub-hourly precipitation differentials, urban traffic ETA,
-        AASHTO contact mechanics (+43.8% stopping distance), departure-hour forecasting,
-        and localized flood chokepoints along transit corridors.
+        Calculates OSRM road distance / blended travel ETA, sub-hourly precipitation differentials,
+        AASHTO contact mechanics (+43.8% stopping distance), tomorrow/departure-hour forecasting,
+        and localized flood/elevation hazards along transit corridors.
         """
-        from datetime import datetime
-
         c1 = (origin_ctx or {}).get("current", {})
         h1 = (origin_ctx or {}).get("hourly", [])
         c2 = (dest_ctx or {}).get("current", {})
         h2 = (dest_ctx or {}).get("hourly", [])
 
-        # Haversine distance
-        R = 6371.0
         lat1, lon1 = origin_loc.get("latitude", 12.9560), origin_loc.get("longitude", 77.6740)
         lat2, lon2 = dest_loc.get("latitude", 12.9352), dest_loc.get("longitude", 77.6245)
-        dlat = math.radians(lat2 - lat1)
-        dlon = math.radians(lon2 - lon1)
-        a = math.sin(dlat / 2)**2 + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlon / 2)**2
-        c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-        dist_km = round(R * c, 1)
+        straight_km = departure.haversine_km(lat1, lon1, lat2, lon2)
+        if road_route and road_route.get("distance_km"):
+            dist_km = round(float(road_route["distance_km"]), 1)
+            route_basis = "OpenStreetMap road network" if road_route.get("route_source") == "osrm_road_network" else "circuity-adjusted road corridor"
+        else:
+            dist_km = round(departure.road_distance_km(straight_km), 1)
+            route_basis = "circuity-adjusted road corridor"
 
-        # Urban speed assumption for Bangalore
-        is_urban = dist_km < 35.0
-        avg_speed = 22.0 if is_urban else 60.0
-        est_mins = int(round(max(10, (dist_km / avg_speed) * 60)))
+        is_scooter_q = bool(re.search(r"\b(?:scooter|bike|motorcycle|two-?wheeler|activa|two wheeler|scooty)\b", query, re.IGNORECASE))
+        is_cab_q = bool(re.search(r"\b(?:auto|cab|taxi|uber|ola)\b", query, re.IGNORECASE))
+        is_walk_q = bool(re.search(r"\b(?:walk|walking|pedestrian)\b", query, re.IGNORECASE))
+        canon_mode = "two_wheeler" if is_scooter_q else "auto_cab" if is_cab_q else "pedestrian" if is_walk_q else "four_wheeler"
+        est_mins = int(round(departure.travel_minutes(dist_km, canon_mode)))
+        if est_mins >= 60:
+            hrs_part, mins_part = divmod(est_mins, 60)
+            eta_human = f"~{hrs_part} hr {mins_part} mins" if mins_part else f"~{hrs_part} hr"
+        else:
+            eta_human = f"~{est_mins} mins"
 
         # Atmospheric metrics at Origin
         t1 = c1.get("temperature_2m", 25.0)
@@ -784,9 +806,10 @@ class RAGService:
         precip2 = c2.get("precipitation", 0.0)
         wind2 = c2.get("wind_speed_10m", 8.0)
 
-        # ── Check if user specified a future departure time (e.g., "at 5pm", "at 17:00", "5 pm") ──
+        # ── Check if user specified a future departure time (e.g., "at 5pm", "tomorrow morning at 4 am") ──
         target_time_label = None
         target_offset_h = 0
+        is_tomorrow_query = bool(re.search(r"\b(?:tomorrow|tommorow|tmrw|next\s+day)\b", query, re.IGNORECASE))
         time_match = re.search(r"\b(?:at|around|by)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b", query, re.IGNORECASE)
         if time_match:
             hr = int(time_match.group(1))
@@ -802,15 +825,29 @@ class RAGService:
             if disp_hr == 0:
                 disp_hr = 12
             disp_ampm = "AM" if target_hr_24 < 12 else "PM"
-            target_time_label = f"{disp_hr}:00 {disp_ampm}"
+            day_prefix = "Tomorrow " if is_tomorrow_query else ""
+            target_time_label = f"{day_prefix}{disp_hr}:00 {disp_ampm}"
 
-            # Prefer exact matching forecast timestamp hour when available (prevents offset drift)
+            # Determine base date so "tomorrow 4 AM" never accidentally matches an earlier slot
+            base_date = None
+            if h1 and h1[0].get("time"):
+                try:
+                    base_date = datetime.fromisoformat(h1[0]["time"]).date()
+                except Exception:
+                    base_date = None
+            target_date = (base_date + timedelta(days=1)) if (is_tomorrow_query and base_date) else None
+
             matched_idx = None
             for idx_h, slot in enumerate(h1):
                 t_iso = slot.get("time")
                 if t_iso:
                     try:
-                        if datetime.fromisoformat(t_iso).hour == target_hr_24:
+                        dt_slot = datetime.fromisoformat(t_iso)
+                        if target_date is not None:
+                            if dt_slot.date() == target_date and dt_slot.hour == target_hr_24:
+                                matched_idx = idx_h
+                                break
+                        elif dt_slot.hour == target_hr_24:
                             matched_idx = idx_h
                             break
                     except Exception:
@@ -881,15 +918,20 @@ class RAGService:
         is_scooter = bool(re.search(r"\b(?:scooter|bike|motorcycle|two-?wheeler|activa|two wheeler|scooty)\b", query, re.IGNORECASE))
 
         # Commute Departure Window Logic
-        time_qualifier = f"FOR {target_time_label} DEPARTURE" if target_time_label else "CURRENTLY"
+        time_qualifier = f"FOR {target_time_label.upper()} DEPARTURE" if target_time_label else "CURRENTLY"
+        time_phrase = (
+            f"tomorrow at {target_time_label[len('Tomorrow '):]}"
+            if target_time_label and target_time_label.startswith("Tomorrow ")
+            else f"at {target_time_label}" if target_time_label else ""
+        )
         if rain_trigger:
             verdict_header = f"🧥 **VERDICT: YES — TAKE / WEAR A RAINCOAT ({time_qualifier})**"
             kannada_badge = f"ಕನ್ನಡ: 🧥 **ತೀರ್ಪು: ಹೌದು — ರೇನ್‌ಕೋಟ್ ಧರಿಸಿ** ({target_time_label or 'ತಕ್ಷಣ'} ಮಳೆಯಾಗುವ ಸಾಧ್ಯತೆ ಇದೆ)"
             hindi_badge = f"हिंदी: 🧥 **फैसला: हाँ — रेनकोट जरूर पहनें** ({target_time_label or 'अभी'} बारिश का खतरा है)"
             if target_time_label:
                 departure_window = (
-                    f"⚠️ **Departure Advisory for {target_time_label}:** "
-                    f"Rain probability reaches **{prob1_dep}% at {orig_name}** and **{prob2_dep}% at {dest_name}** around {target_time_label}. "
+                    f"⚠️ **Departure Advisory ({target_time_label}):** "
+                    f"Rain probability reaches **{prob1_dep}% at {orig_name}** and **{prob2_dep}% at {dest_name}** {time_phrase}. "
                     f"Wet pavement is expected. Prepare full rain gear before departure."
                 )
             else:
@@ -915,8 +957,8 @@ class RAGService:
             hindi_badge = f"हिंदी: 🌤️ **फैसला: रेनकोट की जरूरत नहीं** ({target_time_label or 'अभी'} मौसम साफ और सूखा है)"
             if target_time_label:
                 departure_window = (
-                    f"✅ **Safe Departure Window ({target_time_label}):** **Weather is clear for travel at {target_time_label}**. "
-                    f"Precipitation probability at {target_time_label} remains very low across both {orig_name} ({prob1_dep}%) and {dest_name} ({prob2_dep}%). "
+                    f"✅ **Safe Departure Window ({target_time_label}):** **Weather is clear for travel {time_phrase}**. "
+                    f"Precipitation probability {time_phrase} remains very low across both {orig_name} ({prob1_dep}%) and {dest_name} ({prob2_dep}%). "
                     f"Expected temperature: ~{t1_dep:.1f}°C at {orig_name} and ~{t2_dep:.1f}°C at {dest_name}."
                 )
             else:
@@ -934,12 +976,13 @@ class RAGService:
             car_advice = "Dry surface conditions with optimal traction."
             pedestrian_advice = "Comfortable outdoor walking conditions."
 
-        # Bangalore flood risk / microclimate intelligence & spot hazards
+        # Regional corridor hazards (Bengaluru flood zones + Nandi Hills / high-elevation notes)
         spot_hazards = []
         orig_l = orig_name.lower()
         dest_l = dest_name.lower()
         is_koramangala = "koramangala" in dest_l or "koramangala" in orig_l
         is_vimanapura = "vimanapura" in orig_l or "hal" in orig_l or "vimanapura" in dest_l
+        is_nandi_hills = "nandi" in dest_l or "nandi" in orig_l
         is_whitefield_hsr = (
             ("whitefield" in orig_l and ("hsr" in dest_l or "bellandur" in dest_l or "silk board" in dest_l)) or
             ("hsr" in orig_l and ("whitefield" in dest_l or "marathahalli" in dest_l))
@@ -954,10 +997,21 @@ class RAGService:
             spot_hazards.append("**Ejipura Inner Ring Road Underpass:** High puddle-spray risk from passing heavy vehicles.")
         if is_vimanapura:
             spot_hazards.append("**HAL Old Airport Road / Wind Tunnel:** Open aerodrome corridor with lateral crosswinds (up to 15–20 km/h gusts).")
+        if is_nandi_hills:
+            spot_hazards.append("**Nandi Hills Ascent & Summit Ridge (~1,478 m):** Pre-dawn mountain hairpins commonly see sharp wind chill (~3–4°C colder feel than city valleys), damp dew on asphalt, and low visibility mist before sunrise.")
 
         hazards_block = ""
         if spot_hazards:
             hazards_block = "\n".join([f"• ⚠️ {h}" for h in spot_hazards])
+        else:
+            hazards_block = "• ✅ No chronic municipal waterlogging chokepoints flagged along this corridor; follow live Open-Meteo precipitation & wind telemetry above."
+
+        is_bengaluru_metro = (12.6 <= lat1 <= 13.5 and 77.3 <= lon1 <= 78.0) or (12.6 <= lat2 <= 13.5 and 77.3 <= lon2 <= 78.0)
+        tip_line = (
+            "💡 *Tip: Pre-dawn highway & ridge rides around Bengaluru feel brisker at two-wheeler speed—layer a windcheater jacket, and keep a compact rain poncho under the seat for sudden localized showers.*"
+            if is_bengaluru_metro
+            else "💡 *Tip: Allow extra braking buffer on wet paint/bridges and pack a compact waterproof layer when dew-point spread narrows.*"
+        )
 
         # Sub-hourly / Timeline table construction
         if target_time_label and target_offset_h > 0:
@@ -991,21 +1045,21 @@ class RAGService:
             f"• 🛺 **Auto / Cab Commuters:** {cab_advice}\n"
             f"• 🚗 **Four-Wheeler / Cars:** {car_advice}\n"
             f"• 🚶 **Pedestrians:** {pedestrian_advice}\n"
-            f"• ⏱️ **Estimated Commute Duration:** **~{est_mins} mins** ({dist_km} km direct corridor, calibrated for urban traffic)\n\n"
-            f"#### 🛣️ Route & Waterlogging Watchpoints\n"
+            f"• ⏱️ **Estimated Commute Duration:** **{eta_human}** ({dist_km} km via {route_basis})\n\n"
+            f"#### 🛣️ Route & Watchpoints\n"
             f"**Corridor:** {orig_name} ➔ {dest_name}\n"
             f"{hazards_block}\n\n"
             f"---\n\n"
             f"#### ⏱️ Sub-Hourly Nowcast Comparison Table\n\n"
             f"{timeline_table}\n\n"
-            f"💡 *Tip: Late afternoon urban convection in Bengaluru can trigger localized showers rapidly. On a scooter, keeping a compact poncho under the seat is always recommended.*\n\n"
-            f"🔬 *Data Provenance & Scientific Disclosure: Open-Meteo High-Resolution NWP. Braking distances modeled via AASHTO contact mechanics (stopping distance d = v·t + v²/(2·g·f)). Flood chokepoints sourced from municipal stormwater audits.*"
+            f"{tip_line}\n\n"
+            f"🔬 *Data Provenance & Scientific Disclosure: Open-Meteo High-Resolution NWP & OSRM road network geometry. Braking distances modeled via AASHTO contact mechanics (stopping distance d = v·t + v²/(2·g·f)). Flood chokepoints sourced from municipal stormwater audits.*"
         )
 
         sources.append({
             "title": f"Commute Corridor ({orig_name} ➔ {dest_name})",
-            "source": "Open-Meteo High-Resolution Ensemble & Urban Spatial Index",
-            "values": f"Distance: {dist_km} km, Urban ETA: ~{est_mins} mins, Target: {target_time_label or 'Now'}, Raincoat: {'YES' if rain_trigger else 'NO'}",
+            "source": f"Open-Meteo NWP & {route_basis}",
+            "values": f"Distance: {dist_km} km, Travel ETA: {eta_human}, Target: {target_time_label or 'Now'}, Raincoat: {'YES' if rain_trigger else 'NO'}",
         })
 
         return {
@@ -1223,7 +1277,10 @@ class RAGService:
         location: dict[str, Any] | None,
         history: list[dict[str, str]] | None = None,
     ) -> dict[str, Any] | None:
-        """Call Groq Llama 3 with grounded meteorological context and recent chat history."""
+        """Call Groq with grounded meteorological context and automatic model fallback."""
+        api_key = (self.groq_api_key or "").strip()
+        if not api_key:
+            return None
         try:
             system_prompt = (
                 "You are WeatherGPT, an advanced AI meteorological intelligence and aviation transit safety platform. "
@@ -1236,26 +1293,34 @@ class RAGService:
             messages = [{"role": "system", "content": system_prompt}]
             messages.extend(self._clean_history(history))
             messages.append({"role": "user", "content": query})
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                resp = await client.post(
-                    f"{settings.GROQ_BASE_URL}/chat/completions",
-                    headers={"Authorization": f"Bearer {self.groq_api_key}"},
-                    json={
-                        "model": settings.GROQ_MODEL,
-                        "messages": messages,
-                        "temperature": 0.2,
-                        "max_tokens": 450,
-                    },
-                )
-                if resp.status_code == 200:
-                    data = resp.json()
-                    reply = data["choices"][0]["message"]["content"]
-                    return {
-                        "reply": reply,
-                        "sources": sources,
-                        "provider": "Groq Llama-3 (Grounded)",
-                        "detected_location": location,
-                    }
+            candidates = list(dict.fromkeys([
+                settings.GROQ_MODEL,
+                "qwen/qwen3.8-27b",
+                "openai/gpt-oss-120b",
+                "openai/gpt-oss-20b",
+            ]))
+            async with httpx.AsyncClient(timeout=12.0) as client:
+                for model_id in candidates:
+                    resp = await client.post(
+                        f"{settings.GROQ_BASE_URL}/chat/completions",
+                        headers={"Authorization": f"Bearer {api_key}"},
+                        json={
+                            "model": model_id,
+                            "messages": messages,
+                            "temperature": 0.2,
+                            "max_tokens": 650,
+                        },
+                    )
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        reply = (data["choices"][0]["message"].get("content") or "").strip()
+                        if reply:
+                            return {
+                                "reply": reply,
+                                "sources": sources,
+                                "provider": f"Groq ({model_id}, Grounded)",
+                                "detected_location": location,
+                            }
         except Exception:
             pass
         return None
@@ -1268,7 +1333,10 @@ class RAGService:
         location: dict[str, Any] | None,
         history: list[dict[str, str]] | None = None,
     ) -> dict[str, Any] | None:
-        """Call Google Gemini Flash with grounded meteorological context and recent chat history."""
+        """Call Google Gemini with grounded meteorological context and automatic model fallback."""
+        api_key = (self.gemini_api_key or "").strip()
+        if not api_key:
+            return None
         try:
             prompt = (
                 "You are WeatherGPT, an advanced AI meteorological intelligence platform. "
@@ -1284,21 +1352,26 @@ class RAGService:
                 for turn in self._clean_history(history)
             ]
             contents.append({"role": "user", "parts": [{"text": prompt}]})
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}:generateContent?key={self.gemini_api_key}"
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                resp = await client.post(
-                    url,
-                    json={"contents": contents},
-                )
-                if resp.status_code == 200:
-                    data = resp.json()
-                    reply = data["candidates"][0]["content"]["parts"][0]["text"]
-                    return {
-                        "reply": reply,
-                        "sources": sources,
-                        "provider": "Google Gemini Flash (Grounded)",
-                        "detected_location": location,
-                    }
+            candidates = list(dict.fromkeys([
+                settings.GEMINI_MODEL,
+                "gemini-flash-lite-latest",
+                "gemini-3-flash-preview",
+                "gemini-flash-latest",
+            ]))
+            async with httpx.AsyncClient(timeout=12.0) as client:
+                for model_id in candidates:
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent?key={api_key}"
+                    resp = await client.post(url, json={"contents": contents})
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        reply = (data["candidates"][0]["content"]["parts"][0].get("text") or "").strip()
+                        if reply:
+                            return {
+                                "reply": reply,
+                                "sources": sources,
+                                "provider": f"Google Gemini ({model_id}, Grounded)",
+                                "detected_location": location,
+                            }
         except Exception:
             pass
         return None

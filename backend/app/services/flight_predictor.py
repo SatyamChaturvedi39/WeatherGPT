@@ -48,26 +48,26 @@ FLIGHT_FEATURE_NAMES: list[str] = [
 ]
 
 AIRPORTS_REGISTRY: dict[str, dict[str, Any]] = {
-    "BLR": {"iata": "BLR", "name": "Kempegowda Int'l", "city": "Bengaluru", "country": "India", "lat": 13.1986, "lon": 77.7066},
-    "DEL": {"iata": "DEL", "name": "Indira Gandhi Int'l", "city": "New Delhi", "country": "India", "lat": 28.5562, "lon": 77.1000},
-    "BOM": {"iata": "BOM", "name": "Chhatrapati Shivaji Maharaj Int'l", "city": "Mumbai", "country": "India", "lat": 19.0896, "lon": 72.8656},
-    "HYD": {"iata": "HYD", "name": "Rajiv Gandhi Int'l", "city": "Hyderabad", "country": "India", "lat": 17.2403, "lon": 78.4294},
-    "MAA": {"iata": "MAA", "name": "Chennai Int'l", "city": "Chennai", "country": "India", "lat": 12.9941, "lon": 80.1709},
-    "CCU": {"iata": "CCU", "name": "Netaji Subhas Chandra Bose Int'l", "city": "Kolkata", "country": "India", "lat": 22.6547, "lon": 88.4467},
-    "COK": {"iata": "COK", "name": "Cochin Int'l", "city": "Kochi", "country": "India", "lat": 10.1520, "lon": 76.4019},
-    "GOX": {"iata": "GOX", "name": "Manohar Int'l (Mopa)", "city": "Goa", "country": "India", "lat": 15.7317, "lon": 73.8686},
-    "PNQ": {"iata": "PNQ", "name": "Pune Airport", "city": "Pune", "country": "India", "lat": 18.5821, "lon": 73.9197},
-    "AMD": {"iata": "AMD", "name": "Sardar Vallabhbhai Patel Int'l", "city": "Ahmedabad", "country": "India", "lat": 23.0772, "lon": 72.6347},
-    "DXB": {"iata": "DXB", "name": "Dubai Int'l", "city": "Dubai", "country": "UAE", "lat": 25.2532, "lon": 55.3657},
-    "SIN": {"iata": "SIN", "name": "Singapore Changi", "city": "Singapore", "country": "Singapore", "lat": 1.3644, "lon": 103.9915},
-    "LHR": {"iata": "LHR", "name": "London Heathrow", "city": "London", "country": "United Kingdom", "lat": 51.4700, "lon": -0.4543},
-    "ORD": {"iata": "ORD", "name": "Chicago O'Hare Int'l", "city": "Chicago", "country": "United States", "lat": 41.9742, "lon": -87.9073},
-    "JFK": {"iata": "JFK", "name": "John F. Kennedy Int'l", "city": "New York", "country": "United States", "lat": 40.6413, "lon": -73.7781},
-    "ATL": {"iata": "ATL", "name": "Hartsfield-Jackson Atlanta", "city": "Atlanta", "country": "United States", "lat": 33.6407, "lon": -84.4277},
-    "DFW": {"iata": "DFW", "name": "Dallas/Fort Worth Int'l", "city": "Dallas", "country": "United States", "lat": 32.8998, "lon": -97.0403},
-    "DEN": {"iata": "DEN", "name": "Denver Int'l", "city": "Denver", "country": "United States", "lat": 39.8561, "lon": -104.6737},
-    "SFO": {"iata": "SFO", "name": "San Francisco Int'l", "city": "San Francisco", "country": "United States", "lat": 37.6213, "lon": -122.3790},
-    "LAX": {"iata": "LAX", "name": "Los Angeles Int'l", "city": "Los Angeles", "country": "United States", "lat": 33.9416, "lon": -118.4085},
+    "BLR": {"iata": "BLR", "name": "Kempegowda Int'l", "city": "Bengaluru", "country": "India", "lat": 13.1986, "lon": 77.7066, "tz": "Asia/Kolkata"},
+    "DEL": {"iata": "DEL", "name": "Indira Gandhi Int'l", "city": "New Delhi", "country": "India", "lat": 28.5562, "lon": 77.1000, "tz": "Asia/Kolkata"},
+    "BOM": {"iata": "BOM", "name": "Chhatrapati Shivaji Maharaj Int'l", "city": "Mumbai", "country": "India", "lat": 19.0896, "lon": 72.8656, "tz": "Asia/Kolkata"},
+    "HYD": {"iata": "HYD", "name": "Rajiv Gandhi Int'l", "city": "Hyderabad", "country": "India", "lat": 17.2403, "lon": 78.4294, "tz": "Asia/Kolkata"},
+    "MAA": {"iata": "MAA", "name": "Chennai Int'l", "city": "Chennai", "country": "India", "lat": 12.9941, "lon": 80.1709, "tz": "Asia/Kolkata"},
+    "CCU": {"iata": "CCU", "name": "Netaji Subhas Chandra Bose Int'l", "city": "Kolkata", "country": "India", "lat": 22.6547, "lon": 88.4467, "tz": "Asia/Kolkata"},
+    "COK": {"iata": "COK", "name": "Cochin Int'l", "city": "Kochi", "country": "India", "lat": 10.1520, "lon": 76.4019, "tz": "Asia/Kolkata"},
+    "GOX": {"iata": "GOX", "name": "Manohar Int'l (Mopa)", "city": "Goa", "country": "India", "lat": 15.7317, "lon": 73.8686, "tz": "Asia/Kolkata"},
+    "PNQ": {"iata": "PNQ", "name": "Pune Airport", "city": "Pune", "country": "India", "lat": 18.5821, "lon": 73.9197, "tz": "Asia/Kolkata"},
+    "AMD": {"iata": "AMD", "name": "Sardar Vallabhbhai Patel Int'l", "city": "Ahmedabad", "country": "India", "lat": 23.0772, "lon": 72.6347, "tz": "Asia/Kolkata"},
+    "DXB": {"iata": "DXB", "name": "Dubai Int'l", "city": "Dubai", "country": "UAE", "lat": 25.2532, "lon": 55.3657, "tz": "Asia/Dubai"},
+    "SIN": {"iata": "SIN", "name": "Singapore Changi", "city": "Singapore", "country": "Singapore", "lat": 1.3644, "lon": 103.9915, "tz": "Asia/Singapore"},
+    "LHR": {"iata": "LHR", "name": "London Heathrow", "city": "London", "country": "United Kingdom", "lat": 51.4700, "lon": -0.4543, "tz": "Europe/London"},
+    "ORD": {"iata": "ORD", "name": "Chicago O'Hare Int'l", "city": "Chicago", "country": "United States", "lat": 41.9742, "lon": -87.9073, "tz": "America/Chicago"},
+    "JFK": {"iata": "JFK", "name": "John F. Kennedy Int'l", "city": "New York", "country": "United States", "lat": 40.6413, "lon": -73.7781, "tz": "America/New_York"},
+    "ATL": {"iata": "ATL", "name": "Hartsfield-Jackson Atlanta", "city": "Atlanta", "country": "United States", "lat": 33.6407, "lon": -84.4277, "tz": "America/New_York"},
+    "DFW": {"iata": "DFW", "name": "Dallas/Fort Worth Int'l", "city": "Dallas", "country": "United States", "lat": 32.8998, "lon": -97.0403, "tz": "America/Chicago"},
+    "DEN": {"iata": "DEN", "name": "Denver Int'l", "city": "Denver", "country": "United States", "lat": 39.8561, "lon": -104.6737, "tz": "America/Denver"},
+    "SFO": {"iata": "SFO", "name": "San Francisco Int'l", "city": "San Francisco", "country": "United States", "lat": 37.6213, "lon": -122.3790, "tz": "America/Los_Angeles"},
+    "LAX": {"iata": "LAX", "name": "Los Angeles Int'l", "city": "Los Angeles", "country": "United States", "lat": 33.9416, "lon": -118.4085, "tz": "America/Los_Angeles"},
 }
 
 CITY_ALIAS_TO_IATA: dict[str, str] = {
@@ -201,6 +201,9 @@ def apply_isotonic_calibration(raw_prob: float, meta: dict[str, Any]) -> float:
     return float(raw_prob)
 
 
+_opensky_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
 def _is_in_us_domain(lat: float, lon: float) -> bool:
     """Approximate bounding box of the contiguous US BTS hub network."""
     return 24.0 <= lat <= 50.0 and -126.0 <= lon <= -65.0
@@ -251,6 +254,7 @@ class FlightPredictorService:
             "country": m.get("country", ""),
             "lat": float(m["latitude"]),
             "lon": float(m["longitude"]),
+            "tz": m.get("timezone") or "UTC",
         }
 
     async def fetch_aviation_hourly_grid(self, lat: float, lon: float) -> dict[str, dict[str, float]]:
@@ -496,31 +500,107 @@ class FlightPredictorService:
         )
         try:
             async with httpx.AsyncClient(timeout=8.0) as client:
-                if settings.GROQ_API_KEY:
-                    r = await client.post(
-                        f"{settings.GROQ_BASE_URL}/chat/completions",
-                        headers={"Authorization": f"Bearer {settings.GROQ_API_KEY}"},
-                        json={
-                            "model": settings.GROQ_MODEL,
-                            "messages": [{"role": "user", "content": prompt}],
-                            "temperature": 0.1,
-                            "max_tokens": 140,
-                        },
-                    )
-                    if r.status_code == 200:
-                        return {
-                            "provider": f"Groq ({settings.GROQ_MODEL})",
-                            "summary": r.json()["choices"][0]["message"]["content"].strip(),
-                        }
-                if settings.GEMINI_API_KEY:
-                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
-                    r = await client.post(url, json={"contents": [{"parts": [{"text": prompt}]}]})
-                    if r.status_code == 200:
-                        text = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
-                        return {"provider": f"Google Gemini ({settings.GEMINI_MODEL})", "summary": text}
+                groq_key = (settings.GROQ_API_KEY or "").strip()
+                if groq_key:
+                    for model_id in dict.fromkeys([settings.GROQ_MODEL, "qwen/qwen3.8-27b", "openai/gpt-oss-120b"]):
+                        r = await client.post(
+                            f"{settings.GROQ_BASE_URL}/chat/completions",
+                            headers={"Authorization": f"Bearer {groq_key}"},
+                            json={
+                                "model": model_id,
+                                "messages": [{"role": "user", "content": prompt}],
+                                "temperature": 0.1,
+                                "max_tokens": 260,
+                            },
+                        )
+                        if r.status_code == 200:
+                            text = (r.json()["choices"][0]["message"].get("content") or "").strip()
+                            if text:
+                                return {"provider": f"Groq ({model_id})", "summary": text}
+                gemini_key = (settings.GEMINI_API_KEY or "").strip()
+                if gemini_key:
+                    for model_id in dict.fromkeys([settings.GEMINI_MODEL, "gemini-flash-lite-latest", "gemini-3-flash-preview"]):
+                        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent?key={gemini_key}"
+                        r = await client.post(url, json={"contents": [{"parts": [{"text": prompt}]}]})
+                        if r.status_code == 200:
+                            text = (r.json()["candidates"][0]["content"]["parts"][0].get("text") or "").strip()
+                            if text:
+                                return {"provider": f"Google Gemini ({model_id})", "summary": text}
         except Exception:
             pass
         return None
+
+    async def get_live_airport_traffic(self, origin_query: str) -> dict[str, Any]:
+        """Fetch live ADS-B radar traffic within ~70 km of the resolved origin airport via OpenSky Network."""
+        airport = await self.resolve_airport(origin_query)
+        lat = float(airport["lat"])
+        lon = float(airport["lon"])
+        cache_key = f"opensky:{airport['iata']}:{round(lat, 2)}:{round(lon, 2)}"
+        now = time.time()
+        if cache_key in _opensky_cache:
+            c_ts, c_data = _opensky_cache[cache_key]
+            if now - c_ts < 120:
+                return c_data
+
+        params = {
+            "lamin": round(lat - 0.65, 4),
+            "lomin": round(lon - 0.65, 4),
+            "lamax": round(lat + 0.65, 4),
+            "lomax": round(lon + 0.65, 4),
+        }
+        try:
+            async with httpx.AsyncClient(timeout=4.5) as client:
+                resp = await client.get("https://opensky-network.org/api/states/all", params=params)
+                if resp.status_code == 200:
+                    payload = resp.json()
+                    raw_states = payload.get("states") or []
+                    aircraft = []
+                    for s in raw_states:
+                        if not isinstance(s, list) or len(s) < 11:
+                            continue
+                        callsign = (s[1] or "").strip()
+                        s_lon, s_lat = s[5], s[6]
+                        if not callsign or s_lat is None or s_lon is None:
+                            continue
+                        dist_km = round(haversine_km(lat, lon, float(s_lat), float(s_lon)), 1)
+                        alt_m = s[7] if s[7] is not None else s[13]
+                        vel_kmh = round(float(s[9]) * 3.6) if s[9] is not None else None
+                        aircraft.append({
+                            "icao24": s[0],
+                            "callsign": callsign,
+                            "origin_country": s[2] or "Unknown",
+                            "on_ground": bool(s[8]),
+                            "altitude_m": round(float(alt_m)) if alt_m is not None else None,
+                            "velocity_kmh": vel_kmh,
+                            "heading_deg": round(float(s[10])) if s[10] is not None else None,
+                            "distance_from_airport_km": dist_km,
+                        })
+                    aircraft.sort(key=lambda a: (a["on_ground"], a["distance_from_airport_km"]))
+                    out = {
+                        "status": "success",
+                        "airport": airport,
+                        "source": "OpenSky Network Live ADS-B Radar",
+                        "available": True,
+                        "captured_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        "aircraft_count": len(aircraft),
+                        "aircraft": aircraft[:15],
+                        "note": "Real-time unauthenticated ADS-B transponders within ~70 km of the origin airport. Commercial airline timetables require external carrier lookup.",
+                    }
+                    _opensky_cache[cache_key] = (now, out)
+                    return out
+        except Exception:
+            pass
+
+        return {
+            "status": "success",
+            "airport": airport,
+            "source": "OpenSky Network Live ADS-B Radar",
+            "available": False,
+            "captured_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "aircraft_count": 0,
+            "aircraft": [],
+            "note": "OpenSky public ADS-B feed is temporarily rate-limited or unreachable; try refreshing in a moment.",
+        }
 
     async def predict_flight(
         self,

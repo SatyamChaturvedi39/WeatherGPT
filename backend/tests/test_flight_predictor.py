@@ -146,3 +146,22 @@ class TestFlightPredictor:
         res_geo = asyncio.run(svc.resolve_airport("Jaipur, Rajasthan, India"))
         assert res_geo["city"] == "Jaipur"
         assert res_geo["country"] == "India"
+        assert res_label["tz"] == "Asia/Kolkata"
+
+    def test_live_traffic_returns_honest_structure_on_feed_limit(self, monkeypatch):
+        import httpx
+        flight_predictor._opensky_cache.clear()
+
+        class Fake429:
+            status_code = 429
+
+        async def fake_get(self, url, **kwargs):
+            return Fake429()
+
+        monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+        r = client.get("/api/flight/live-traffic", params={"origin": "BLR"})
+        assert r.status_code == 200
+        data = r.json()
+        assert data["available"] is False
+        assert data["aircraft"] == []
+        assert data["airport"]["iata"] == "BLR"

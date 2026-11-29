@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Plane,
   ArrowLeftRight,
@@ -13,6 +13,9 @@ import {
   Sparkles,
   CalendarClock,
   Info,
+  Radio,
+  ExternalLink,
+  RefreshCw,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -33,6 +36,7 @@ import {
   useFlightAirports,
   useFlightPrediction,
   useFlightBenchmarks,
+  useFlightLiveTraffic,
 } from '../hooks/useWeather';
 import { FlightLocationInput } from '../components/flight/FlightLocationInput';
 import {
@@ -70,6 +74,37 @@ const fmtUtc = (iso: string) => {
   }) + ' UTC';
 };
 
+const fmtAirportLocal = (iso: string, tz?: string) => {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return iso;
+  try {
+    return d.toLocaleString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+      timeZone: tz || Intl.DateTimeFormat().resolvedOptions().timeZone,
+      timeZoneName: 'short',
+    });
+  } catch {
+    return fmtUtc(iso);
+  }
+};
+
+/** Format any Date or ISO timestamp into YYYY-MM-DDTHH:mm in the browser's local timezone for <input type="datetime-local">. */
+const toLocalDatetimeInput = (dt: Date): string => {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+};
+
+const defaultDepartureInput = (): string => {
+  const d = new Date();
+  d.setMinutes(0, 0, 0);
+  d.setHours(d.getHours() + 2);
+  return toLocalDatetimeInput(d);
+};
+
 interface FlightPredictorPageProps {
   temperatureUnit?: TempUnit;
   precipitationUnit?: PrecipUnit;
@@ -79,12 +114,15 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
   temperatureUnit = 'celsius',
   precipitationUnit = 'mm',
 }) => {
+  const initialDep = useMemo(() => defaultDepartureInput(), []);
   const [origin, setOrigin] = useState('Bengaluru (BLR)');
   const [destination, setDestination] = useState('New Delhi (DEL)');
-  const [depInput, setDepInput] = useState('');
+  const [depInput, setDepInput] = useState(initialDep);
+  const [slotFilter, setSlotFilter] = useState<'24h' | '2_3d' | '4_6d' | 'all'>('24h');
   const [queryParams, setQueryParams] = useState<{ o: string; d: string; t?: string }>({
     o: 'Bengaluru (BLR)',
     d: 'New Delhi (DEL)',
+    t: new Date(initialDep).toISOString(),
   });
 
   const { data: airports } = useFlightAirports();
@@ -95,6 +133,11 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
     true
   );
   const { data: bench, isError: benchMissing } = useFlightBenchmarks();
+  const {
+    data: liveTraffic,
+    isFetching: liveTrafficLoading,
+    refetch: refetchLiveTraffic,
+  } = useFlightLiveTraffic(data?.flight.origin.iata || queryParams.o, true);
 
   const submit = (o = origin, d = destination, t = depInput) => {
     setQueryParams({
@@ -102,6 +145,15 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
       d: d.trim(),
       t: t.trim() ? new Date(t).toISOString() : undefined,
     });
+  };
+
+  const selectScheduleSlot = (isoUtc: string) => {
+    const dt = new Date(isoUtc);
+    if (!isNaN(dt.getTime())) {
+      const localVal = toLocalDatetimeInput(dt);
+      setDepInput(localVal);
+      setQueryParams({ o: origin.trim(), d: destination.trim(), t: dt.toISOString() });
+    }
   };
 
   const swap = () => {
@@ -116,17 +168,26 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
   const displayRiskPct = ml ? ml.calibrated_probability_pct : icao?.disruption_score_pct;
 
   const chartData = (data?.timeline ?? []).map((slot) => ({
-    label: fmtUtc(slot.departure_utc).replace(' UTC', ''),
+    label: fmtAirportLocal(slot.departure_utc, data?.flight.origin.tz).replace(/\s+[A-Z+0-9:-]+$/, ''),
     risk: data?.ml_model_available && slot.ml_probability_pct != null ? slot.ml_probability_pct : slot.icao_risk_pct,
     icao_risk: slot.icao_risk_pct,
     hazard: slot.primary_hazard,
   }));
 
+  const filteredSlots = useMemo(() => {
+    const all = data?.timeline ?? [];
+    if (slotFilter === '24h') return all.slice(0, 8);
+    if (slotFilter === '2_3d') return all.slice(8, 24);
+    if (slotFilter === '4_6d') return all.slice(24, 48);
+    return all;
+  }, [data?.timeline, slotFilter]);
+
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Aviation Meteorology · Risk & Radar"
         title="Flight Cancellation Predictor"
-        subtitle="Calibrated weather-cancellation AI prediction, ICAO visibility/crosswind limits, and 7-day flight departure timing."
+        subtitle="Calibrated weather-cancellation AI prediction, interactive departure windows, live OpenSky ADS-B radar, and ICAO limits."
       />
 
       {/* Search Bar */}
@@ -168,7 +229,7 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
 
           <label className="space-y-1">
             <span className="flex items-center gap-1 text-xs text-text-secondary">
-              <CalendarClock className="h-3 w-3" /> Departure Time (Optional)
+              <CalendarClock className="h-3 w-3" /> Departure Date &amp; Local Time
             </span>
             <input
               type="datetime-local"
@@ -210,36 +271,65 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
         />
       )}
 
-      {/* Honest Model Mode Banner */}
+      {/* Evaluated Flight Window Summary + Honest Model Mode Banner */}
       {data && (
-        <div
-          className={`flex items-start gap-3 rounded-card border p-4 text-xs ${
-            data.ml_model_available
-              ? 'border-blue-500/30 bg-blue-500/10 text-text-primary'
-              : 'border-risk-moderate-border bg-risk-moderate-bg text-text-primary'
-          }`}
-        >
-          {data.ml_model_available ? (
-            <Cpu className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
-          ) : (
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-risk-moderate" />
-          )}
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2 font-semibold">
-              <span>
-                {data.ml_model_available
-                  ? `Active AI Engine: ${ml?.model_name} (Winner: ${ml?.benchmark_winner})`
-                  : 'Mode: Live ICAO Meteorological Rules (Colab ML Classifier Not Loaded Yet)'}
-              </span>
-              {ml && !ml.in_training_domain && (
-                <Badge variant="risk-moderate" size="sm">
-                  Out-of-Domain Route Transfer
-                </Badge>
-              )}
+        <div className="space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-card border border-border-subtle bg-app-surface/85 backdrop-blur-md px-4 py-3 text-xs shadow-card">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="info" size="sm">Evaluated Departure Window</Badge>
+                <span className="font-semibold text-text-primary">
+                  {data.flight.origin.iata} → {data.flight.destination.iata}
+                </span>
+                <span className="text-text-muted">({data.flight.distance_km.toLocaleString()} km · ~{data.flight.estimated_flight_hours} hrs flight)</span>
+              </div>
+              <div className="text-text-secondary">
+                Departs{' '}
+                <strong className="text-text-primary">{fmtAirportLocal(data.flight.departure_utc, data.flight.origin.tz)}</strong>{' '}
+                <span className="text-text-muted">({fmtUtc(data.flight.departure_utc)})</span>
+                {' · '}Est. Arrival{' '}
+                <strong className="text-text-primary">{fmtAirportLocal(data.flight.arrival_utc, data.flight.destination.tz)}</strong>
+              </div>
             </div>
-            <p className="text-text-secondary">
-              {data.ml_model_available ? ml?.domain_note : data.ml_setup_notice}
-            </p>
+            <a
+              href={`https://www.google.com/travel/flights?q=Flights%20to%20${encodeURIComponent(data.flight.destination.city)}%20from%20${encodeURIComponent(data.flight.origin.city)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-full border border-border-default bg-app-subtle px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/10 shrink-0 transition-colors"
+            >
+              Commercial Carrier Timetables <ExternalLink className="h-3 w-3" />
+            </a>
+          </div>
+
+          <div
+            className={`flex items-start gap-3 rounded-card border p-4 text-xs ${
+              data.ml_model_available
+                ? 'border-blue-500/30 bg-blue-500/10 text-text-primary'
+                : 'border-risk-moderate-border bg-risk-moderate-bg text-text-primary'
+            }`}
+          >
+            {data.ml_model_available ? (
+              <Cpu className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+            ) : (
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-risk-moderate" />
+            )}
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2 font-semibold">
+                <span>
+                  {data.ml_model_available
+                    ? `Active AI Engine: ${ml?.model_name} (Winner: ${ml?.benchmark_winner})`
+                    : 'Mode: Live ICAO Meteorological Rules (Colab ML Classifier Not Loaded Yet)'}
+                </span>
+                {ml && !ml.in_training_domain && (
+                  <Badge variant="risk-moderate" size="sm">
+                    Out-of-Domain Route Transfer
+                  </Badge>
+                )}
+              </div>
+              <p className="text-text-secondary">
+                {data.ml_model_available ? ml?.domain_note : data.ml_setup_notice}
+              </p>
+            </div>
           </div>
         </div>
       )}
@@ -259,7 +349,7 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
           label="Safest Departure Window"
           value={
             data?.best_departure_slot
-              ? fmtUtc(data.best_departure_slot.departure_utc).split(',')[0]
+              ? fmtAirportLocal(data.best_departure_slot.departure_utc, data.flight.origin.tz).split(',')[0]
               : '—'
           }
           icon={<CheckCircle2 className="h-4 w-4" />}
@@ -269,7 +359,7 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
                   data.ml_model_available && data.best_departure_slot.ml_probability_pct != null
                     ? data.best_departure_slot.ml_probability_pct
                     : data.best_departure_slot.icao_risk_pct
-                }% risk · ${fmtUtc(data.best_departure_slot.departure_utc).split(',')[1] || ''}`
+                }% risk · ${fmtAirportLocal(data.best_departure_slot.departure_utc, data.flight.origin.tz).split(',')[1] || ''}`
               : undefined
           }
         />
@@ -311,12 +401,12 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
           {[
             {
               title: `Origin: ${data.flight.origin.iata} (${data.flight.origin.city})`,
-              sub: `Departure ${fmtUtc(data.flight.departure_utc)}`,
+              sub: `Departure ${fmtAirportLocal(data.flight.departure_utc, data.flight.origin.tz)} (${fmtUtc(data.flight.departure_utc)})`,
               wx: sel.origin_weather,
             },
             {
               title: `Destination: ${data.flight.destination.iata} (${data.flight.destination.city})`,
-              sub: `Est. Arrival ${fmtUtc(data.flight.arrival_utc)}`,
+              sub: `Est. Arrival ${fmtAirportLocal(data.flight.arrival_utc, data.flight.destination.tz)} (${fmtUtc(data.flight.arrival_utc)})`,
               wx: sel.destination_weather,
             },
           ].map((item) => (
@@ -451,6 +541,165 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
           )}
         </Card>
       </div>
+
+      {/* Interactive Corridor Departure Schedule Board + Live OpenSky ADS-B Radar */}
+      {data && (
+        <div className="grid gap-6 lg:grid-cols-12">
+          <Card
+            className="lg:col-span-7"
+            title="Scheduled Departure Windows Board"
+            subtitle={`Select any 3-hour ${data.flight.origin.iata} → ${data.flight.destination.iata} forecast window to inspect flight cancellation drivers`}
+            headerAction={
+              <div className="flex flex-wrap gap-1">
+                {(
+                  [
+                    ['24h', 'Next 24h'],
+                    ['2_3d', 'Days 2–3'],
+                    ['4_6d', 'Days 4–6'],
+                    ['all', 'All 48'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setSlotFilter(key)}
+                    className={`rounded-full px-2.5 py-1 text-2xs font-medium transition-colors ${
+                      slotFilter === key
+                        ? 'bg-accent text-accent-fg shadow-sm'
+                        : 'bg-app-subtle text-text-secondary hover:text-text-primary'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            }
+          >
+            <div className="overflow-x-auto max-h-80 overflow-y-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-app-surface border-b border-border-subtle text-text-secondary">
+                  <tr>
+                    <th className="py-2 pr-3">Departure (Local)</th>
+                    <th className="py-2 pr-3">Vis (Orig / Dest)</th>
+                    <th className="py-2 pr-3">Max Gust</th>
+                    <th className="py-2 pr-3">Risk</th>
+                    <th className="py-2 text-right">Inspect</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border-subtle">
+                  {filteredSlots.map((slot) => {
+                    const isSelected = data.flight.departure_utc.slice(0, 13) === slot.departure_utc.slice(0, 13);
+                    const pct = data.ml_model_available && slot.ml_probability_pct != null
+                      ? slot.ml_probability_pct
+                      : slot.icao_risk_pct;
+                    const badgeVar =
+                      slot.risk_level === 'High'
+                        ? 'risk-high'
+                        : slot.risk_level === 'Moderate'
+                        ? 'risk-moderate'
+                        : 'risk-low';
+                    return (
+                      <tr
+                        key={slot.departure_utc}
+                        className={isSelected ? 'bg-accent/10' : 'hover:bg-app-subtle/40'}
+                      >
+                        <td className="py-2 pr-3">
+                          <div className="font-medium text-text-primary">
+                            {fmtAirportLocal(slot.departure_utc, data.flight.origin.tz)}
+                          </div>
+                          <div className="text-2xs text-text-muted">{fmtUtc(slot.departure_utc)}</div>
+                        </td>
+                        <td className="py-2 pr-3 tabular-nums text-text-secondary">
+                          {fmtVis(slot.orig_visibility_m)} / {fmtVis(slot.dest_visibility_m)}
+                        </td>
+                        <td className="py-2 pr-3 tabular-nums text-text-secondary">
+                          {Math.round(Math.max(slot.orig_gusts_kmh, slot.dest_gusts_kmh))} km/h
+                        </td>
+                        <td className="py-2 pr-3">
+                          <Badge variant={badgeVar} size="sm">
+                            {pct.toFixed(1)}% · {slot.risk_level}
+                          </Badge>
+                        </td>
+                        <td className="py-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() => selectScheduleSlot(slot.departure_utc)}
+                            className={`rounded-full px-2.5 py-1 text-2xs font-medium transition-colors ${
+                              isSelected
+                                ? 'bg-accent text-accent-fg'
+                                : 'border border-border-default bg-app-surface text-text-primary hover:border-accent hover:text-accent'
+                            }`}
+                          >
+                            {isSelected ? 'Selected' : 'Check Slot'}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+
+          <Card
+            className="lg:col-span-5"
+            title={`Live Aircraft Near ${data.flight.origin.iata}`}
+            subtitle="Real-time OpenSky ADS-B radar within ~70 km of origin airport"
+            headerAction={
+              <button
+                type="button"
+                onClick={() => refetchLiveTraffic()}
+                disabled={liveTrafficLoading}
+                className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-app-subtle px-2.5 py-1 text-2xs font-medium text-text-secondary hover:text-text-primary"
+                title="Refresh OpenSky ADS-B telemetry"
+              >
+                <RefreshCw className={`h-3 w-3 ${liveTrafficLoading ? 'animate-spin' : ''}`} />
+                {liveTraffic?.available ? `${liveTraffic.aircraft_count} Tracked` : 'Refresh'}
+              </button>
+            }
+          >
+            {liveTrafficLoading && !liveTraffic ? (
+              <div className="flex items-center gap-2 text-xs text-text-muted py-6">
+                <Loader2 className="h-4 w-4 animate-spin text-accent" /> Querying OpenSky ADS-B transponders…
+              </div>
+            ) : liveTraffic?.available && liveTraffic.aircraft.length > 0 ? (
+              <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                {liveTraffic.aircraft.map((ac) => (
+                  <div
+                    key={`${ac.icao24}-${ac.callsign}`}
+                    className="flex items-center justify-between gap-2 rounded-btn border border-border-subtle bg-app-subtle/50 px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <Radio className={`h-3 w-3 shrink-0 ${ac.on_ground ? 'text-amber-500' : 'text-emerald-500'}`} />
+                        <span className="font-mono font-semibold text-text-primary">{ac.callsign}</span>
+                        <Badge variant={ac.on_ground ? 'risk-moderate' : 'risk-low'} size="sm">
+                          {ac.on_ground ? 'On Ground' : 'Airborne'}
+                        </Badge>
+                      </div>
+                      <div className="mt-0.5 text-2xs text-text-muted truncate">
+                        {ac.origin_country} · {ac.distance_from_airport_km} km from {data.flight.origin.iata}
+                      </div>
+                    </div>
+                    <div className="text-right tabular-nums shrink-0 text-2xs text-text-secondary">
+                      <div>{ac.altitude_m != null ? `${ac.altitude_m.toLocaleString()} m` : 'Surface'}</div>
+                      <div className="text-text-muted">{ac.velocity_kmh != null ? `${ac.velocity_kmh} km/h` : '—'}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-btn border border-border-subtle bg-app-subtle/50 p-4 text-xs text-text-secondary space-y-2">
+                <div className="font-medium text-text-primary">No live ADS-B transponders returned right now</div>
+                <p>{liveTraffic?.note || 'OpenSky public telemetry feed is rate-limited or quiet in this sector.'}</p>
+              </div>
+            )}
+            <p className="mt-2.5 text-2xs text-text-muted">
+              {liveTraffic?.note || 'Source: OpenSky Network real-time ADS-B state vectors.'}
+            </p>
+          </Card>
+        </div>
+      )}
 
       {/* Multi-Model Colab Benchmark Comparison Leaderboard */}
       <Card

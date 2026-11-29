@@ -49,6 +49,9 @@ def test_ties_break_to_earliest():
 def test_travel_minutes_by_mode():
     assert round(departure.travel_minutes(12.0, "two_wheeler")) == 40
     assert departure.travel_minutes(1.0, "four_wheeler") == 5.0  # floor
+    # 71.3 km Koramangala -> Nandi Hills corridor includes 12 km urban exit + highway cruise (~1 hr 51 min)
+    assert round(departure.travel_minutes(71.3, "two_wheeler")) == 111
+    assert round(departure.travel_minutes(71.3, "four_wheeler")) == 106
 
 
 def test_road_distance_circuity():

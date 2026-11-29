@@ -44,6 +44,18 @@ async def predict_flight_cancellation(
         raise HTTPException(status_code=502, detail=f"Flight prediction compute failed: {exc}")
 
 
+@router.get("/live-traffic")
+async def get_live_airport_traffic(
+    origin: str = Query(..., min_length=2, description="Origin IATA code or city name (e.g. BLR, DEL)"),
+):
+    """Return live airborne ADS-B traffic near the resolved airport from OpenSky Network (never fabricated)."""
+    service = FlightPredictorService()
+    try:
+        return await service.get_live_airport_traffic(origin)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
 @router.get("/benchmarks")
 async def get_flight_benchmarks():
     """

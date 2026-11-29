@@ -54,6 +54,7 @@ export const ExplainabilityPage: React.FC<ExplainabilityPageProps> = ({
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="TreeSHAP Attribution"
         title={`Forecast Explainability — ${location.name}`}
         subtitle="Transparent machine learning attributions using exact TreeSHAP on WeatherGPT's T+24h XGBoost point model."
         onRefresh={() => refetch()}

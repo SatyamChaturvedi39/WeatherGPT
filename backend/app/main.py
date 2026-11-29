@@ -24,8 +24,12 @@ async def lifespan(app: FastAPI):
         Base.metadata.create_all(bind=engine)
         DB_STATUS.update(connected=True, error=None)
     except Exception as exc:
-        DB_STATUS.update(connected=False, error=str(exc).splitlines()[0][:200])
-        print(f"[Notice] Database initialization deferred: {exc}")
+        first_line = str(exc).splitlines()[0][:200]
+        DB_STATUS.update(connected=False, error=first_line)
+        print(
+            "[Info] PostgreSQL is not running locally; active storage uses local SQLite databases "
+            "(crowd reports, alerts, verification, push subscriptions)."
+        )
 
     jobs = start_background_jobs() if settings.BACKGROUND_JOBS_ENABLED else []
     yield

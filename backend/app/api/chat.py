@@ -52,7 +52,7 @@ async def chat(request: ChatRequest):
         lon = float(request.location["longitude"])
         try:
             curr = await weather_service.get_current_conditions(lat, lon)
-            hourly = await weather_service.get_hourly_forecast(lat, lon, hours=24)
+            hourly = await weather_service.get_hourly_forecast(lat, lon, hours=48)
             weather_context = {
                 "current": curr.get("current", {}),
                 "hourly": hourly.get("hourly", []),

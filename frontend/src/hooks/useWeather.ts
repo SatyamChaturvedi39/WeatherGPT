@@ -160,3 +160,13 @@ export function useFlightBenchmarks() {
     retry: false,
   });
 }
+
+export function useFlightLiveTraffic(origin: string, enabled = true) {
+  return useQuery({
+    queryKey: ['flight', 'live-traffic', origin],
+    queryFn: () => api.getFlightLiveTraffic(origin),
+    enabled: enabled && origin.trim().length >= 2,
+    staleTime: 1000 * 60 * 2,
+    retry: false,
+  });
+}

@@ -31,6 +31,7 @@ export const AlertsPage: React.FC<Props> = ({ location }) => {
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Hazard & Suitability Center"
         title={`Alerts — ${location.name}`}
         subtitle="Live hazard assessment from the risk engine, activity suitability and recent alert history."
         updatedAt={center.dataUpdatedAt ? new Date(center.dataUpdatedAt) : null}
@@ -45,7 +46,7 @@ export const AlertsPage: React.FC<Props> = ({ location }) => {
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {SEVERITIES.map((s) => (
-          <div key={s.key} className="rounded-card border border-border-subtle bg-app-surface p-4 shadow-card">
+          <div key={s.key} className="rounded-2xl border border-border-subtle/90 bg-app-surface/85 backdrop-blur-md p-4 sm:p-5 shadow-card">
             <div className="flex items-center justify-between text-xs text-text-secondary">
               {s.label}
               <span className={s.tone}>{s.icon}</span>

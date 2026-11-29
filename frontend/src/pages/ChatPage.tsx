@@ -28,6 +28,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({ location, activity }) => {
 
   const suggestedQuestions = [
     `Will it rain today in ${location.name}?`,
+    `If I travel by scooter from Koramangala to Nandi Hills tomorrow morning at 4 AM will I need a raincoat?`,
     `From Whitefield to HSR Layout will I need a raincoat on scooter at 5pm?`,
     `Flight cancellation risk from Bengaluru to Delhi`,
     `Is it safe for outdoor ${prettyActivity} this afternoon?`,
@@ -93,8 +94,9 @@ export const ChatPage: React.FC<ChatPageProps> = ({ location, activity }) => {
   return (
     <div className="space-y-4">
       <PageHeader
+        eyebrow="Grounded RAG Assistant"
         title="Weather Intelligence Chat"
-        subtitle="Conversational assistant strictly answering from retrieved forecast and telemetry data."
+        subtitle="Conversational assistant strictly answering from retrieved forecast and road/aviation telemetry."
         actions={
           <Badge variant="info" icon={<Shield className="w-3 h-3 stroke-[2]" />}>
             Guardrails Active
@@ -102,7 +104,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({ location, activity }) => {
         }
       />
 
-      <div className="flex flex-col h-[calc(100vh-14rem)] bg-app-surface border border-border-subtle rounded-card shadow-card overflow-hidden">
+      <div className="flex flex-col h-[calc(100vh-14.5rem)] min-h-[460px] bg-app-surface/85 backdrop-blur-xl border border-border-subtle/90 rounded-2xl shadow-card overflow-hidden">
         {/* Messages feed */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
           {messages.map((msg) => (
@@ -113,16 +115,16 @@ export const ChatPage: React.FC<ChatPageProps> = ({ location, activity }) => {
               }`}
             >
               {msg.sender === 'assistant' && (
-                <div className="w-7 h-7 rounded-btn bg-app-subtle border border-border-default flex items-center justify-center shrink-0 text-accent">
+                <div className="w-8 h-8 rounded-full bg-accent/10 border border-accent/20 flex items-center justify-center shrink-0 text-accent">
                   <Bot className="w-4 h-4 stroke-[1.75]" />
                 </div>
               )}
 
               <div
-                className={`max-w-[90%] sm:max-w-[82%] p-3.5 rounded-card text-xs leading-relaxed ${
+                className={`max-w-[90%] sm:max-w-[82%] p-3.5 sm:p-4 rounded-2xl text-xs leading-relaxed ${
                   msg.sender === 'user'
-                    ? 'bg-accent text-accent-fg'
-                    : 'bg-app-subtle border border-border-subtle text-text-primary'
+                    ? 'bg-accent text-accent-fg shadow-sm'
+                    : 'bg-app-surface/95 border border-border-subtle text-text-primary shadow-sm'
                 }`}
               >
                 {msg.sender === 'user' ? (
@@ -185,14 +187,14 @@ export const ChatPage: React.FC<ChatPageProps> = ({ location, activity }) => {
         </div>
 
         {/* Suggested Prompts */}
-        <div className="px-4 py-2 border-t border-border-subtle bg-app-subtle/40 flex flex-wrap items-center gap-1.5 text-xs">
+        <div className="px-4 py-2.5 border-t border-border-subtle/80 bg-app-subtle/45 flex flex-wrap items-center gap-1.5 text-xs">
           <span className="text-2xs text-text-muted shrink-0 mr-1">Suggested:</span>
           {suggestedQuestions.map((q, idx) => (
             <button
               key={idx}
               type="button"
               onClick={() => handleSend(q)}
-              className="shrink-0 px-2.5 py-1 rounded-btn bg-app-surface border border-border-subtle hover:border-border-default text-text-secondary hover:text-text-primary text-2xs transition-colors"
+              className="shrink-0 px-3 py-1 rounded-full bg-app-surface/90 border border-border-subtle hover:border-accent/40 text-text-secondary hover:text-text-primary text-2xs transition-colors"
             >
               {q}
             </button>
@@ -205,14 +207,14 @@ export const ChatPage: React.FC<ChatPageProps> = ({ location, activity }) => {
             e.preventDefault();
             handleSend();
           }}
-          className="p-3 border-t border-border-subtle bg-app-surface flex items-center gap-2"
+          className="p-3 sm:p-3.5 border-t border-border-subtle/80 bg-app-surface/90 flex items-center gap-2"
         >
           <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Ask a question about the forecast..."
-            className="flex-1 bg-app-subtle border border-border-default rounded-btn px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus-visible:outline-none transition-colors"
+            className="flex-1 bg-app-subtle/80 border border-border-default rounded-full px-4 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus-visible:outline-none transition-colors"
           />
           <Button
             type="submit"

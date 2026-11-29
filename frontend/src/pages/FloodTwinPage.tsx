@@ -176,6 +176,7 @@ export const FloodTwinPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Monte Carlo Stormwater Simulation"
         title="Flood-Risk Digital Twin"
         subtitle="Bengaluru only, independent of your selected location. Probability of road waterlogging per zone: Monte Carlo rain ensemble driven through a stormwater ponding model."
         updatedAt={dataUpdatedAt ? new Date(dataUpdatedAt) : null}

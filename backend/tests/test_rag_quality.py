@@ -111,3 +111,37 @@ def test_llm_callers_forward_conversation_history(monkeypatch):
     assert contents[0]["role"] == "user"
     assert contents[1]["role"] == "model"
     assert "What about 5pm?" in contents[2]["parts"][0]["text"]
+
+
+def test_koramangala_nandi_hills_tomorrow_4am_entity_time_and_eta():
+    import asyncio
+    rag = RAGService()
+    q = "if i travel by scooter from koramangala to nandi hills tommorow morning at 4 am will i need a raincoat or not"
+    entities = rag.extract_location_entities(q)
+    assert entities == ["Koramangala", "Nandi Hills"]
+    assert rag.classify_intent(q, entities, distance_km=49.0) == "ROAD_COMMUTE_RAINCOAT"
+
+    nandi = asyncio.run(WeatherService().geocode("Nandi Hills", count=1))
+    assert nandi and nandi[0]["name"] == "Nandi Hills"
+    assert abs(nandi[0]["latitude"] - 13.3702) < 0.05
+
+    orig = {"name": "Koramangala", "latitude": 12.9352, "longitude": 77.6245}
+    dest = {"name": "Nandi Hills", "latitude": 13.3702, "longitude": 77.6835}
+    hourly = [
+        {"time": "2026-11-29T04:00", "temperature_2m": 16.0, "precipitation_probability": 0, "precipitation": 0.0},
+        {"time": "2026-11-29T14:00", "temperature_2m": 26.0, "precipitation_probability": 5, "precipitation": 0.0},
+        {"time": "2026-11-30T04:00", "temperature_2m": 13.2, "precipitation_probability": 60, "precipitation": 1.2},
+        {"time": "2026-11-30T05:00", "temperature_2m": 13.5, "precipitation_probability": 25, "precipitation": 0.0},
+    ]
+    ctx = {"current": {"time": "2026-11-29T14:15", "temperature_2m": 26.0, "apparent_temperature": 26.5, "relative_humidity_2m": 48, "precipitation": 0.0, "wind_speed_10m": 8.0}, "hourly": hourly}
+    res = rag._generate_commute_raincoat_response(
+        orig, ctx, dest, ctx, [], q,
+        road_route={"distance_km": 71.3, "route_source": "osrm_road_network"},
+    )
+    reply = res["reply"]
+    assert "Nandi Hills" in reply
+    assert "Tomorrow 4:00 AM" in reply
+    assert "13.2°C" in reply
+    assert "1 hr 51 mins" in reply
+    assert "71.3 km" in reply
+    assert "YES — TAKE / WEAR A RAINCOAT" in reply

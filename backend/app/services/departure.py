@@ -36,6 +36,7 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 URBAN_CIRCUITY_FACTOR = 1.40      # Intra-city arterial / ring-road routing (< 35 km straight-line)
 INTERCITY_CIRCUITY_FACTOR = 1.20  # Inter-city highway routing (>= 35 km straight-line)
 URBAN_ROAD_THRESHOLD_KM = 45.0
+URBAN_EXIT_KM = 12.0              # Typical city-exit / entry arterial segment on longer corridors
 
 # Realistic door-to-door average speeds (km/h) by mode: (urban congestion, intercity highway)
 MODE_SPEEDS = {
@@ -59,8 +60,13 @@ def mode_speed_kmh(distance_km: float, mode: str) -> float:
 
 
 def travel_minutes(distance_km: float, mode: str) -> float:
-    speed = mode_speed_kmh(distance_km, mode)
-    return max(5.0, distance_km / speed * 60.0)
+    """Estimate travel time combining urban arterial speeds and highway cruise speeds on longer routes."""
+    if mode == "pedestrian":
+        return max(5.0, distance_km / MODE_SPEEDS["pedestrian"][0] * 60.0)
+    urban, intercity = MODE_SPEEDS.get(mode, MODE_SPEEDS["four_wheeler"])
+    if distance_km < URBAN_ROAD_THRESHOLD_KM:
+        return max(5.0, distance_km / urban * 60.0)
+    return max(5.0, (URBAN_EXIT_KM / urban + (distance_km - URBAN_EXIT_KM) / intercity) * 60.0)
 
 
 def hourly_series(forecast: dict) -> list[tuple[float, float | None, float | None]]:

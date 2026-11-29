@@ -32,6 +32,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ temperatureUnit = 'celsius
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Platform Health & Verification"
         title="System Telemetry & Operations"
         subtitle="Platform service status, stored records, and held-out ML model benchmarks."
         updatedAt={admin?.server_time}
@@ -41,7 +42,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ temperatureUnit = 'celsius
 
       {/* 4 StatTiles for Operations */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-app-surface border border-border-subtle rounded-card p-4 shadow-card flex flex-col justify-between">
+        <div className="bg-app-surface/85 backdrop-blur-md border border-border-subtle/90 rounded-2xl p-4 sm:p-5 shadow-card flex flex-col justify-between">
           <div className="flex items-center justify-between text-text-muted mb-1.5">
             <span className="text-xs text-text-secondary">Pipeline Health</span>
             <Badge

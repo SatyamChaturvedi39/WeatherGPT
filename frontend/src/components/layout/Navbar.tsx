@@ -70,14 +70,14 @@ export const Navbar: React.FC<NavbarProps> = ({
   );
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-border-subtle bg-app-surface/95 backdrop-blur-sm">
+    <header className="sticky top-0 z-40 w-full border-b border-border-subtle/80 bg-app-surface/75 backdrop-blur-xl">
       <div className="max-w-content mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
         {/* Brand */}
         <Link to="/" className="flex items-center gap-2.5 shrink-0" title="Back to home">
-          <div className="w-8 h-8 rounded-btn bg-gradient-to-br from-sky-400 to-indigo-500 shadow-sm flex items-center justify-center text-white">
+          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-sky-400 to-indigo-500 shadow-sm flex items-center justify-center text-white">
             <CloudSun className="w-4 h-4 stroke-[1.75]" />
           </div>
-          <span className="font-semibold text-sm tracking-tight text-text-primary">
+          <span className="font-display text-xl font-normal tracking-tight text-text-primary">
             WeatherGPT
           </span>
         </Link>
@@ -88,12 +88,12 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={() => setDropdownOpen((prev) => !prev)}
-              className="flex-1 flex items-center justify-between bg-app-subtle border border-border-subtle hover:border-border-default rounded-btn px-3 py-1.5 text-xs text-text-primary transition-colors focus-visible:outline-none"
+              className="flex-1 flex items-center justify-between bg-app-surface/80 border border-border-subtle hover:border-border-default rounded-full px-3.5 py-1.5 text-xs text-text-primary shadow-sm transition-colors focus-visible:outline-none"
               aria-haspopup="listbox"
               aria-expanded={dropdownOpen}
             >
               <div className="flex items-center gap-2 truncate">
-                <MapPin className="w-3.5 h-3.5 text-text-muted shrink-0 stroke-[1.75]" />
+                <MapPin className="w-3.5 h-3.5 text-accent shrink-0 stroke-[1.75]" />
                 <span className="font-medium truncate">{currentLocation.name || 'Select place'}</span>
               </div>
               <span className="text-2xs text-text-muted shrink-0 ml-1">Change</span>

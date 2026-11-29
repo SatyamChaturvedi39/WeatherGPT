@@ -23,10 +23,14 @@ export const StatTile: React.FC<StatTileProps> = ({
 }) => {
   if (loading) {
     return (
-      <div className="bg-app-surface border border-border-subtle rounded-card p-4 flex flex-col justify-between shadow-card">
+      <div className="bg-app-surface/85 backdrop-blur-md border border-border-subtle/90 rounded-2xl p-4 sm:p-5 flex flex-col justify-between shadow-card">
         <div className="flex items-center justify-between text-text-muted mb-2">
-          <span className="text-xs font-normal text-text-secondary">{label}</span>
-          {icon && <span className="text-text-muted opacity-40">{icon}</span>}
+          <span className="text-[11px] uppercase tracking-[0.11em] font-medium text-text-muted">{label}</span>
+          {icon && (
+            <span className="w-7 h-7 rounded-full bg-app-subtle border border-border-subtle flex items-center justify-center text-text-muted opacity-50">
+              {icon}
+            </span>
+          )}
         </div>
         <div className="my-2">
           <Skeleton className="h-7 w-28 rounded-md" />
@@ -42,13 +46,17 @@ export const StatTile: React.FC<StatTileProps> = ({
   const displayVal = value !== null && value !== undefined && value !== '' ? String(value) : '—';
 
   return (
-    <div className="bg-app-surface border border-border-subtle rounded-card p-4 flex flex-col justify-between shadow-card hover:border-border-default transition-colors duration-150">
-      <div className="flex items-center justify-between text-text-muted mb-1.5">
-        <span className="text-xs font-normal text-text-secondary">{label}</span>
-        {icon && <span className="text-text-muted">{icon}</span>}
+    <div className="bg-app-surface/85 backdrop-blur-md border border-border-subtle/90 rounded-2xl p-4 sm:p-5 flex flex-col justify-between shadow-card hover:border-border-default hover:-translate-y-0.5 transition-all duration-200">
+      <div className="flex items-center justify-between gap-2 text-text-muted mb-2">
+        <span className="text-[11px] uppercase tracking-[0.11em] font-medium text-text-muted leading-snug">{label}</span>
+        {icon && (
+          <span className="w-7 h-7 rounded-full bg-app-subtle/90 border border-border-subtle flex items-center justify-center text-accent shrink-0">
+            {icon}
+          </span>
+        )}
       </div>
 
-      <div className="flex items-baseline gap-1 my-0.5">
+      <div className="flex items-baseline gap-1.5 my-0.5">
         <span className="text-stat font-semibold tracking-tight text-text-primary tabular-nums">
           {displayVal}
         </span>
@@ -56,14 +64,14 @@ export const StatTile: React.FC<StatTileProps> = ({
       </div>
 
       {trendText ? (
-        <div className="flex items-center gap-1 text-2xs text-text-muted mt-1 tabular-nums">
+        <div className="flex items-center gap-1 text-2xs text-text-muted mt-1.5 tabular-nums">
           {trendDirection === 'up' && <TrendingUp className="w-3 h-3 text-text-secondary" />}
           {trendDirection === 'down' && <TrendingDown className="w-3 h-3 text-text-secondary" />}
           {trendDirection === 'neutral' && <Minus className="w-3 h-3 text-text-muted" />}
           <span>{trendText}</span>
         </div>
       ) : (
-        <div className="h-4 mt-1" />
+        <div className="h-4 mt-1.5" />
       )}
     </div>
   );

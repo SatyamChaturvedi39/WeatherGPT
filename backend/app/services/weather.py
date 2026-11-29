@@ -822,13 +822,82 @@ class WeatherService:
         "kiev": "Kyiv",
     }
 
+    # Regional landmarks whose generic names can confuse global geocoders
+    GLOBAL_LANDMARKS = {
+        "nandi hills": {
+            "name": "Nandi Hills",
+            "country": "India",
+            "admin1": "Karnataka",
+            "latitude": 13.3702,
+            "longitude": 77.6835,
+            "elevation": 1478,
+            "timezone": "Asia/Kolkata",
+            "population": 50000,
+        },
+        "nandi hill": {
+            "name": "Nandi Hills",
+            "country": "India",
+            "admin1": "Karnataka",
+            "latitude": 13.3702,
+            "longitude": 77.6835,
+            "elevation": 1478,
+            "timezone": "Asia/Kolkata",
+            "population": 50000,
+        },
+        "kempegowda international airport": {
+            "name": "Kempegowda International Airport (BLR)",
+            "country": "India",
+            "admin1": "Karnataka",
+            "latitude": 13.1986,
+            "longitude": 77.7066,
+            "elevation": 915,
+            "timezone": "Asia/Kolkata",
+            "population": 120000,
+        },
+        "kempegowda airport": {
+            "name": "Kempegowda International Airport (BLR)",
+            "country": "India",
+            "admin1": "Karnataka",
+            "latitude": 13.1986,
+            "longitude": 77.7066,
+            "elevation": 915,
+            "timezone": "Asia/Kolkata",
+            "population": 120000,
+        },
+        "kempegowda": {
+            "name": "Kempegowda International Airport (BLR)",
+            "country": "India",
+            "admin1": "Karnataka",
+            "latitude": 13.1986,
+            "longitude": 77.7066,
+            "elevation": 915,
+            "timezone": "Asia/Kolkata",
+            "population": 120000,
+        },
+        "blr airport": {
+            "name": "Kempegowda International Airport (BLR)",
+            "country": "India",
+            "admin1": "Karnataka",
+            "latitude": 13.1986,
+            "longitude": 77.7066,
+            "elevation": 915,
+            "timezone": "Asia/Kolkata",
+            "population": 120000,
+        },
+    }
+
     async def geocode(self, query: str, count: int = 5) -> list[dict]:
         """
         Search for locations by name, handling Bangalore microclimates,
-        Indian city aliases, and sorting by population/relevance.
+        regional landmarks, Indian city aliases, and sorting by population/relevance.
         """
         clean_q = query.strip()
         lower_q = clean_q.lower()
+
+        # 0. Exact landmark resolution (e.g. Nandi Hills, Kempegowda Airport)
+        if lower_q in self.GLOBAL_LANDMARKS:
+            lm = self.GLOBAL_LANDMARKS[lower_q]
+            return [{**lm}]
 
         # 1. Direct hit in Bangalore microclimate database
         for key, locality in self.BANGALORE_MICROCLIMATES.items():
@@ -845,6 +914,11 @@ class WeatherService:
                     "microclimate_zone": locality["zone"],
                     "flood_risk": locality["flood_risk"],
                 }]
+
+        # Partial landmark match (e.g. "nandi hills, karnataka")
+        for key, lm in self.GLOBAL_LANDMARKS.items():
+            if key in lower_q:
+                return [{**lm}]
 
         # Check partial locality match in Bangalore
         for key, locality in self.BANGALORE_MICROCLIMATES.items():
@@ -900,6 +974,112 @@ class WeatherService:
             for r in results_sorted
         ]
 
+    @staticmethod
+    def _sample_polyline_points(
+        path_coords: list[list[float]],
+        steps: int,
+    ) -> list[tuple[float, float, float]]:
+        """Sample evenly spaced (lat, lon, cumulative_fraction) points along a polyline."""
+        from app.services import departure
+
+        if not path_coords:
+            return []
+        if len(path_coords) == 1:
+            return [(path_coords[0][0], path_coords[0][1], 0.0)]
+
+        cum = [0.0]
+        for idx in range(1, len(path_coords)):
+            seg = departure.haversine_km(
+                path_coords[idx - 1][0], path_coords[idx - 1][1],
+                path_coords[idx][0], path_coords[idx][1],
+            )
+            cum.append(cum[-1] + seg)
+
+        total_len = cum[-1] or 1.0
+        sampled: list[tuple[float, float, float]] = []
+        for i in range(steps):
+            frac = i / max(1, steps - 1)
+            target_d = frac * total_len
+            # Locate segment containing target_d
+            j = 1
+            while j < len(cum) - 1 and cum[j] < target_d:
+                j += 1
+            seg_start, seg_end = cum[j - 1], cum[j]
+            seg_len = max(1e-9, seg_end - seg_start)
+            w = max(0.0, min(1.0, (target_d - seg_start) / seg_len))
+            lat = path_coords[j - 1][0] + w * (path_coords[j][0] - path_coords[j - 1][0])
+            lon = path_coords[j - 1][1] + w * (path_coords[j][1] - path_coords[j - 1][1])
+            sampled.append((round(lat, 4), round(lon, 4), frac))
+        return sampled
+
+    async def get_road_route(
+        self,
+        origin_lat: float,
+        origin_lon: float,
+        dest_lat: float,
+        dest_lon: float,
+    ) -> dict:
+        """
+        Query OpenStreetMap OSRM public router for actual driving distance and road geometry,
+        falling back cleanly to circuity-adjusted Haversine distance when unreachable.
+        """
+        from app.services import departure
+
+        straight_km = departure.haversine_km(origin_lat, origin_lon, dest_lat, dest_lon)
+        cache_key = f"osrm:{round(origin_lat, 4)}:{round(origin_lon, 4)}->{round(dest_lat, 4)}:{round(dest_lon, 4)}"
+        now = time.time()
+        if cache_key in self._cache:
+            c_time, c_data = self._cache[cache_key]
+            if now - c_time < 1800:  # 30 min TTL
+                return c_data
+
+        url = (
+            f"https://router.project-osrm.org/route/v1/driving/"
+            f"{origin_lon},{origin_lat};{dest_lon},{dest_lat}"
+        )
+        try:
+            async with httpx.AsyncClient(timeout=3.5) as client:
+                resp = await client.get(url, params={"overview": "full", "geometries": "geojson"})
+                if resp.status_code == 200:
+                    payload = resp.json()
+                    routes = payload.get("routes") or []
+                    if routes:
+                        r0 = routes[0]
+                        raw_coords = (r0.get("geometry") or {}).get("coordinates") or []
+                        # OSRM returns [lon, lat]; Leaflet uses [lat, lon]
+                        coords = [[round(float(pt[1]), 5), round(float(pt[0]), 5)] for pt in raw_coords if len(pt) >= 2]
+                        if len(coords) > 260:
+                            step = max(1, len(coords) // 250)
+                            thinned = coords[::step]
+                            if thinned[-1] != coords[-1]:
+                                thinned.append(coords[-1])
+                            coords = thinned
+                        dist_km = round(float(r0.get("distance", 0.0)) / 1000.0, 1)
+                        if dist_km > 0 and len(coords) >= 2:
+                            out = {
+                                "distance_km": dist_km,
+                                "straight_km": round(straight_km, 1),
+                                "path_coordinates": coords,
+                                "route_source": "osrm_road_network",
+                            }
+                            self._cache[cache_key] = (now, out)
+                            return out
+        except Exception:
+            pass
+
+        fallback_km = round(departure.road_distance_km(straight_km), 1)
+        out = {
+            "distance_km": fallback_km,
+            "straight_km": round(straight_km, 1),
+            "path_coordinates": [
+                [round(origin_lat, 5), round(origin_lon, 5)],
+                [round(dest_lat, 5), round(dest_lon, 5)],
+            ],
+            "route_source": "circuity_fallback",
+        }
+        self._cache[cache_key] = (now, out)
+        return out
+
     async def sample_route_corridor(
         self,
         origin_lat: float,
@@ -913,13 +1093,14 @@ class WeatherService:
     ) -> dict:
         """
         Sample weather along a transit route corridor between two coordinates.
-        Interpolates waypoints, samples atmospheric metrics, and calculates
+        Uses OSRM road network geometry when available, samples waypoints, and calculates
         multi-modal vehicle physics (stopping distance on wet roads, rain delay, and chokepoints).
         """
         from app.services import departure
 
+        road_route = await self.get_road_route(origin_lat, origin_lon, dest_lat, dest_lon)
         straight_dist_km = departure.haversine_km(origin_lat, origin_lon, dest_lat, dest_lon)
-        total_dist_km = round(departure.road_distance_km(straight_dist_km), 1)
+        total_dist_km = round(float(road_route["distance_km"]), 1)
 
         is_urban_commute = straight_dist_km < 35.0
 
@@ -937,7 +1118,7 @@ class WeatherService:
         else:
             canonical_mode = "four_wheeler"
             mode_label = "🚗 Four-Wheeler / Car"
-        base_speed = departure.mode_speed_kmh(total_dist_km, canonical_mode)
+        base_mins = departure.travel_minutes(total_dist_km, canonical_mode)
 
         waypoints = []
         hazards = []
@@ -950,10 +1131,8 @@ class WeatherService:
             ("vimanapura" in dest_name.lower() or "hal" in dest_name.lower()) and "koramangala" in origin_name.lower()
         )
 
-        for i in range(steps):
-            frac = i / (steps - 1)
-            w_lat = round(origin_lat + frac * (dest_lat - origin_lat), 4)
-            w_lon = round(origin_lon + frac * (dest_lon - origin_lon), 4)
+        sampled_points = self._sample_polyline_points(road_route["path_coordinates"], steps)
+        for i, (w_lat, w_lon, frac) in enumerate(sampled_points):
             dist_from_start = round(frac * total_dist_km, 1)
 
             # Smart waypoint naming
@@ -1030,13 +1209,12 @@ class WeatherService:
                     "hazard": "Data unavailable",
                 })
 
-        # Rain adjustment factor on traffic speed
+        # Rain adjustment factor on travel duration
         rain_delay_factor = 1.0 + (0.45 * min(1.0, max_wp_precip / 2.5)) if max_wp_precip > 0.1 else 1.0
-        effective_speed = max(3.0, base_speed / rain_delay_factor)
-        est_drive_hours = round(max(0.1, total_dist_km / effective_speed), 2)
-        est_drive_mins = int(round(est_drive_hours * 60))
+        est_drive_mins = int(round(max(5, base_mins * rain_delay_factor)))
+        est_drive_hours = round(est_drive_mins / 60.0, 2)
 
-        # Re-assign ETAs per waypoint with effective speed
+        # Re-assign ETAs per waypoint using corridor ETA
         for wp in waypoints:
             frac = wp["distance_km"] / max(0.1, total_dist_km)
             wp["eta_mins"] = int(round(frac * est_drive_mins))
@@ -1100,6 +1278,8 @@ class WeatherService:
             "transit_type": "Intra-City Urban Commute" if is_urban_commute else "Inter-City Highway Corridor",
             "transit_mode": mode_label,
             "total_distance_km": total_dist_km,
+            "route_source": road_route["route_source"],
+            "path_coordinates": road_route["path_coordinates"],
             "estimated_drive_hours": est_drive_hours,
             "estimated_drive_mins": est_drive_mins,
             "safety_score": safety_score,

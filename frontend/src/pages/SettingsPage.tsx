@@ -149,6 +149,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onUseMyLocation, cur
   return (
     <div className="max-w-3xl space-y-6">
       <PageHeader
+        eyebrow="Units & Saved Locations"
         title="Settings & Preferences"
         subtitle="Manage measurement units, outdoor activity profiles, and saved locations."
         actions={

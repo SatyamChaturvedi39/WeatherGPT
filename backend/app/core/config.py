@@ -27,14 +27,14 @@ class Settings(BaseSettings):
     OPEN_METEO_GEOCODING_URL: str = "https://geocoding-api.open-meteo.com/v1"
 
     # ── LLM APIs ─────────────────────────────────────────────────
-    # Primary: Groq (Llama 3)
+    # Primary: Groq
     GROQ_API_KEY: str = ""
     GROQ_BASE_URL: str = "https://api.groq.com/openai/v1"
-    GROQ_MODEL: str = "llama-3.3-70b-versatile"
+    GROQ_MODEL: str = "qwen/qwen3.8-27b"
 
     # Fallback: Google Gemini Flash
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-flash-latest"
+    GEMINI_MODEL: str = "gemini-flash-lite-latest"
 
     # ── Crowd reports (SQLite, flood twin feedback loop) ─────────
     CROWD_DB_PATH: str = "./crowd_data/crowd_reports.db"

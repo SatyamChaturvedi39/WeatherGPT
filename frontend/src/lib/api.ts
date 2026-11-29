@@ -43,6 +43,7 @@ import type {
   AirportInfo,
   FlightPredictionResponse,
   FlightBenchmarksResponse,
+  FlightLiveTrafficResponse,
 } from '../types/extra';
 
 const API_BASE = '/api';
@@ -471,4 +472,7 @@ export const api = {
 
   getFlightBenchmarks: async (): Promise<FlightBenchmarksResponse> =>
     getJson(`${API_BASE}/flight/benchmarks`),
+
+  getFlightLiveTraffic: async (origin: string): Promise<FlightLiveTrafficResponse> =>
+    getJson(`${API_BASE}/flight/live-traffic?origin=${encodeURIComponent(origin)}`),
 };
