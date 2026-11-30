@@ -28,6 +28,9 @@ def test_osrm_failure_is_retried_soon_not_cached_for_30_minutes(monkeypatch):
 
     monkeypatch.setattr(httpx.AsyncClient, "get", failing_get)
     svc = WeatherService()
+    # The cache is shared across instances; start without other tests' routes in it.
+    for k in [k for k in svc._cache if k.startswith("osrm:")]:
+        del svc._cache[k]
     args = (12.93, 77.62, 13.37, 77.68)
 
     first = asyncio.run(svc.get_road_route(*args))
