@@ -9,12 +9,13 @@ from app.core.config import get_settings
 
 settings = get_settings()
 
-engine = create_engine(
-    settings.DATABASE_URL,
-    pool_pre_ping=True,   # Reconnect on stale connections (important for Neon scale-to-zero)
-    pool_size=5,
-    max_overflow=10,
-)
+_engine_kwargs: dict = {"pool_pre_ping": True}  # Reconnect on stale connections (Neon scale-to-zero)
+if not settings.DATABASE_URL.startswith("sqlite"):
+    # SQLite (used by CI) has no connection pool sizing; passing these makes
+    # create_engine raise TypeError at import time.
+    _engine_kwargs.update(pool_size=5, max_overflow=10)
+
+engine = create_engine(settings.DATABASE_URL, **_engine_kwargs)
 
 # Result of the startup connection attempt (set in app.main lifespan)
 DB_STATUS: dict = {"connected": False, "error": "not initialised"}
