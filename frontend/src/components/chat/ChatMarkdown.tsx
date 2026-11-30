@@ -170,6 +170,13 @@ export const ChatMarkdown: React.FC<{ content: string }> = ({ content }) => {
       paraLines.push(lines[i].trim());
       i += 1;
     }
+    // A line that starts like a heading or table but matched neither block above
+    // (e.g. "#1 tip", "##### Notes", a lone "|") must still be consumed as text,
+    // otherwise `i` never advances and the outer loop spins forever.
+    if (paraLines.length === 0) {
+      paraLines.push(trimmed);
+      i += 1;
+    }
     blocks.push(
       <p key={`p-${i}`} className="my-1 leading-relaxed">
         {renderInline(paraLines.join(' '))}

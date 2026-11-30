@@ -29,4 +29,13 @@ describe('ChatMarkdown', () => {
     expect(container.textContent).not.toContain('###');
     expect(container.textContent).not.toContain('| :--- |');
   });
+
+  it('renders lines that look like headings or tables but are not, instead of hanging', () => {
+    const md = ['#1 tip: carry water', '##### Deep heading', '|', '| a | b |', '|-|-|', 'after'].join('\n');
+
+    const { container } = render(<ChatMarkdown content={md} />);
+    expect(container.textContent).toContain('#1 tip: carry water');
+    expect(container.textContent).toContain('##### Deep heading');
+    expect(container.textContent).toContain('after');
+  }, 2000);
 });
