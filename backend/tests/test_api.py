@@ -2,9 +2,14 @@
 Tests for the forecast API endpoints.
 """
 
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
+
+# Repo-root ml/artifacts, so the tests pass whether pytest runs from the repo root or backend/
+ML_ARTIFACTS = Path(__file__).resolve().parents[2] / "ml" / "artifacts"
 
 client = TestClient(app)
 
@@ -123,7 +128,7 @@ class TestForecastAPI:
             conformal["method"] == "conformal_station_quantiles"
         if conformal["method"] == "conformal_around_nwp_model":
             import json
-            cfg = json.load(open("ml/artifacts/t24_nwp.json"))
+            cfg = json.load(open(ML_ARTIFACTS / "t24_nwp.json"))
             assert conformal["conformal_adjustment_margin_c"] == round(cfg["conformal_interval_80_margin_c"], 2)
             assert conformal["calibrated_empirical_coverage_pct"] == cfg["conformal_interval_80_test_coverage_pct"]
         else:
@@ -141,7 +146,7 @@ class TestForecastAPI:
     def test_feature_schema_and_provenance_audit(self):
         """Regression test ensuring exact 34-feature alignment and truthful provenance accounting."""
         import json
-        with open("ml/artifacts/feature_names.json", "r") as f:
+        with open(ML_ARTIFACTS / "feature_names.json", "r") as f:
             expected_features = json.load(f)
         assert len(expected_features) == 34
         assert expected_features[0] == "temperature_2m"
@@ -410,7 +415,7 @@ class TestScientificValidation:
         import json
         from pathlib import Path
         
-        art_path = Path("ml/artifacts/benchmark_results.json")
+        art_path = ML_ARTIFACTS / "benchmark_results.json"
         assert art_path.exists(), "benchmark_results.json must exist"
         with open(art_path, "r") as f:
             bm = json.load(f)
@@ -436,7 +441,7 @@ class TestScientificValidation:
         import json
         from pathlib import Path
 
-        art_path = Path("ml/artifacts/benchmark_results.json")
+        art_path = ML_ARTIFACTS / "benchmark_results.json"
         with open(art_path, "r") as f:
             bm = json.load(f)
 
@@ -454,7 +459,7 @@ class TestScientificValidation:
         import json
         from pathlib import Path
 
-        art_path = Path("ml/artifacts/benchmark_results.json")
+        art_path = ML_ARTIFACTS / "benchmark_results.json"
         with open(art_path, "r") as f:
             bm = json.load(f)
 
@@ -484,7 +489,7 @@ class TestScientificValidation:
         from pathlib import Path
         import xgboost as xgb
 
-        art_dir = Path("ml/artifacts")
+        art_dir = ML_ARTIFACTS
         manifest_path = art_dir / "benchmark_results.json"
         with open(manifest_path, "r") as f:
             bm = json.load(f)
@@ -534,7 +539,7 @@ class TestScientificValidation:
         from datetime import datetime, timezone
         from app.api.forecast import build_ml_feature_vector
         
-        with open("ml/artifacts/feature_names.json", "r") as f:
+        with open(ML_ARTIFACTS / "feature_names.json", "r") as f:
             feature_names = json.load(f)
 
         now_utc = datetime(2023, 6, 15, 12, 0, tzinfo=timezone.utc)
@@ -585,7 +590,7 @@ class TestScientificValidation:
         from datetime import datetime, timezone
         from app.api.forecast import build_ml_feature_vector
 
-        with open("ml/artifacts/feature_names.json", "r") as f:
+        with open(ML_ARTIFACTS / "feature_names.json", "r") as f:
             feature_names = json.load(f)
 
         now_utc = datetime.now(timezone.utc)
