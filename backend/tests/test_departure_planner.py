@@ -54,6 +54,18 @@ def test_travel_minutes_by_mode():
     assert round(departure.travel_minutes(71.3, "four_wheeler")) == 106
 
 
+def test_travel_minutes_never_drops_as_distance_grows():
+    # 44.9 km used to take ~168 min by car while 45 km took ~79 min.
+    for mode in ("two_wheeler", "auto_cab", "four_wheeler", "pedestrian"):
+        prev = 0.0
+        for tenth_km in range(0, 3001):
+            minutes = departure.travel_minutes(tenth_km / 10.0, mode)
+            assert minutes >= prev - 1e-9, (mode, tenth_km / 10.0)
+            prev = minutes
+        # 0.1 km more never adds more than walking it would (~1.3 min)
+        assert abs(departure.travel_minutes(44.9, mode) - departure.travel_minutes(45.0, mode)) < 1.5
+
+
 def test_road_distance_circuity():
     assert round(departure.road_distance_km(10.0), 1) == 14.0
     assert round(departure.road_distance_km(100.0), 1) == 120.0

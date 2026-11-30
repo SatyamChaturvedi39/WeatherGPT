@@ -37,6 +37,11 @@ URBAN_CIRCUITY_FACTOR = 1.40      # Intra-city arterial / ring-road routing (< 3
 INTERCITY_CIRCUITY_FACTOR = 1.20  # Inter-city highway routing (>= 35 km straight-line)
 URBAN_ROAD_THRESHOLD_KM = 45.0
 URBAN_EXIT_KM = 12.0              # Typical city-exit / entry arterial segment on longer corridors
+# Trips up to this length are timed entirely at urban speed. Between here and
+# URBAN_ROAD_THRESHOLD_KM the urban share tapers to URBAN_EXIT_KM, so the ETA is
+# continuous and never shrinks as distance grows (a hard switch at 45 km made a
+# 45 km trip about half as long as a 44.9 km one).
+URBAN_ONLY_MAX_KM = 17.0
 
 # Realistic door-to-door average speeds (km/h) by mode: (urban congestion, intercity highway)
 MODE_SPEEDS = {
@@ -64,9 +69,20 @@ def travel_minutes(distance_km: float, mode: str) -> float:
     if mode == "pedestrian":
         return max(5.0, distance_km / MODE_SPEEDS["pedestrian"][0] * 60.0)
     urban, intercity = MODE_SPEEDS.get(mode, MODE_SPEEDS["four_wheeler"])
-    if distance_km < URBAN_ROAD_THRESHOLD_KM:
-        return max(5.0, distance_km / urban * 60.0)
-    return max(5.0, (URBAN_EXIT_KM / urban + (distance_km - URBAN_EXIT_KM) / intercity) * 60.0)
+    urban_km = urban_segment_km(distance_km)
+    return max(5.0, (urban_km / urban + (distance_km - urban_km) / intercity) * 60.0)
+
+
+def urban_segment_km(distance_km: float) -> float:
+    """Kilometres of a trip driven at urban (congested) speed; the rest is at highway speed."""
+    if distance_km <= URBAN_ONLY_MAX_KM:
+        return distance_km
+    if distance_km >= URBAN_ROAD_THRESHOLD_KM:
+        return URBAN_EXIT_KM
+    # Linear taper. Its slope (5 km per 28 km) is gentler than the slowest mode's
+    # urban/highway speed ratio allows, so travel time keeps rising with distance.
+    taper = (URBAN_ONLY_MAX_KM - URBAN_EXIT_KM) / (URBAN_ROAD_THRESHOLD_KM - URBAN_ONLY_MAX_KM)
+    return URBAN_ONLY_MAX_KM - (distance_km - URBAN_ONLY_MAX_KM) * taper
 
 
 def hourly_series(forecast: dict) -> list[tuple[float, float | None, float | None]]:
