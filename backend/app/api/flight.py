@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query
 from app.services.flight_predictor import (
     AIRPORTS_REGISTRY,
     ARTIFACTS_DIR,
+    FlightInputError,
     FlightPredictorService,
 )
 
@@ -38,6 +39,8 @@ async def predict_flight_cancellation(
     service = FlightPredictorService()
     try:
         return await service.predict_flight(origin, destination, departure_time)
+    except FlightInputError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except Exception as exc:

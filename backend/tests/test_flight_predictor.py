@@ -3,7 +3,7 @@ Tests for Flight Cancellation Prediction API, feature builder parity,
 honest 503 behavior when Colab benchmarks are missing, and live ML loading when mocked.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import numpy as np
 import xgboost as xgb
@@ -21,10 +21,12 @@ from app.api import flight as flight_api
 client = TestClient(app)
 
 
-def _fake_wx_grid(vis: float = 12000.0, gust: float = 18.0, cape: float = 50.0, rain: float = 0.0):
+def _fake_wx_grid(
+    vis: float = 12000.0, gust: float = 18.0, cape: float = 50.0, rain: float = 0.0, hours_ahead: int = 170
+):
     now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0, tzinfo=None)
     grid = {}
-    for offset in range(-6, 170):
+    for offset in range(-6, hours_ahead):
         t = (now + __import__("datetime").timedelta(hours=offset)).strftime("%Y-%m-%dT%H:00")
         grid[t] = {
             "temperature_2m": 22.0,
@@ -147,6 +149,72 @@ class TestFlightPredictor:
         assert res_geo["city"] == "Jaipur"
         assert res_geo["country"] == "India"
         assert res_label["tz"] == "Asia/Kolkata"
+
+    def _use_fake_grid(self, monkeypatch, tmp_path, hours_ahead: int = 170):
+        monkeypatch.setattr(flight_predictor, "ARTIFACTS_DIR", str(tmp_path))
+        flight_predictor.reset_flight_ml_cache()
+
+        async def fake_grid(self, lat, lon):
+            return _fake_wx_grid(hours_ahead=hours_ahead)
+
+        monkeypatch.setattr(FlightPredictorService, "fetch_aviation_hourly_grid", fake_grid)
+
+    def test_predict_keeps_minutes_of_requested_departure(self, monkeypatch, tmp_path):
+        # India is UTC+5:30, so 11:00 IST is 05:30 UTC; flooring to the hour shifted it to 10:30 IST.
+        self._use_fake_grid(monkeypatch, tmp_path)
+        dep = (datetime.now(timezone.utc) + timedelta(hours=5)).replace(minute=30, second=0, microsecond=0)
+        r = client.get(
+            "/api/flight/predict",
+            params={"origin": "BLR", "destination": "DEL", "departure_time": dep.strftime("%Y-%m-%dT%H:%M:%SZ")},
+        )
+        assert r.status_code == 200
+        assert r.json()["flight"]["departure_utc"] == dep.strftime("%Y-%m-%dT%H:%M:00Z")
+
+    def test_predict_rejects_malformed_departure_time(self, monkeypatch, tmp_path):
+        self._use_fake_grid(monkeypatch, tmp_path)
+        r = client.get(
+            "/api/flight/predict", params={"origin": "BLR", "destination": "DEL", "departure_time": "garbage"}
+        )
+        assert r.status_code == 422
+
+    def test_predict_rejects_departure_outside_forecast_window(self, monkeypatch, tmp_path):
+        self._use_fake_grid(monkeypatch, tmp_path)
+        for dep in ("2020-01-01T10:00:00Z", (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()):
+            r = client.get(
+                "/api/flight/predict", params={"origin": "BLR", "destination": "DEL", "departure_time": dep}
+            )
+            assert r.status_code == 422, dep
+
+    def test_predict_rejects_same_origin_and_destination(self, monkeypatch, tmp_path):
+        self._use_fake_grid(monkeypatch, tmp_path)
+        r = client.get("/api/flight/predict", params={"origin": "BLR", "destination": "Bengaluru"})
+        assert r.status_code == 422
+
+    def test_timeline_only_contains_slots_covered_by_forecast(self, monkeypatch, tmp_path):
+        # A short grid: slots whose arrival falls past its last hour must be dropped,
+        # not scored with the last hour's weather.
+        self._use_fake_grid(monkeypatch, tmp_path, hours_ahead=60)
+        r = client.get("/api/flight/predict", params={"origin": "BLR", "destination": "DEL"})
+        assert r.status_code == 200
+        timeline = r.json()["timeline"]
+        last_hour = (datetime.now(timezone.utc) + timedelta(hours=59)).replace(minute=0, second=0, microsecond=0)
+        assert 0 < len(timeline) < 48
+        assert all(slot["arrival_utc"] <= last_hour.strftime("%Y-%m-%dT%H:59:00Z") for slot in timeline)
+
+    def test_resolve_airport_rejects_unknown_iata_code(self, monkeypatch):
+        import asyncio
+
+        import pytest
+
+        svc = FlightPredictorService()
+
+        async def fake_geocode(query, count=1):
+            # Open-Meteo matches "XXX" to an unrelated small town
+            return [{"name": "Haßfurt", "country": "Germany", "latitude": 50.03, "longitude": 10.51}]
+
+        monkeypatch.setattr(svc.weather_service, "geocode", fake_geocode)
+        with pytest.raises(ValueError):
+            asyncio.run(svc.resolve_airport("XXX"))
 
     def test_live_traffic_returns_honest_structure_on_feed_limit(self, monkeypatch):
         import httpx

@@ -209,6 +209,10 @@ def _is_in_us_domain(lat: float, lon: float) -> bool:
     return 24.0 <= lat <= 50.0 and -126.0 <= lon <= -65.0
 
 
+class FlightInputError(ValueError):
+    """The request itself is invalid (bad time, same airport twice): the API answers 422, not 404."""
+
+
 class FlightPredictorService:
     """Orchestrates airport resolution, aviation weather retrieval, ICAO heuristics, and ML predictions."""
 
@@ -234,6 +238,13 @@ class FlightPredictorService:
         for alias, iata in sorted(CITY_ALIAS_TO_IATA.items(), key=lambda kv: -len(kv[0])):
             if re.search(rf"\b{re.escape(alias)}\b", lower):
                 return AIRPORTS_REGISTRY[iata]
+
+        if re.fullmatch(r"[A-Z]{3}", cleaned):
+            # An upper-case 3-letter query is an airport code. Geocoding it matches
+            # unrelated places (e.g. "XXX" -> a town in Germany), so reject it instead.
+            raise ValueError(
+                f"Unknown airport code '{cleaned}'. Try the city name instead (e.g. 'Jaipur')."
+            )
 
         matches = await self.weather_service.geocode(cleaned, count=1)
         if not matches and "," in cleaned:
@@ -345,6 +356,14 @@ class FlightPredictorService:
 
         _aviation_wx_cache[cache_key] = (now, grid)
         return grid
+
+    @staticmethod
+    def _grid_span(grid: dict[str, dict[str, float]]) -> tuple[datetime, datetime]:
+        """First and last hour (naive UTC) covered by an aviation weather grid."""
+        if not grid:
+            raise ValueError("Empty aviation telemetry grid returned from Open-Meteo.")
+        keys = sorted(grid.keys())
+        return datetime.fromisoformat(keys[0]), datetime.fromisoformat(keys[-1])
 
     @staticmethod
     def _nearest_hour_wx(grid: dict[str, dict[str, float]], target_dt: datetime) -> dict[str, float]:
@@ -614,7 +633,25 @@ class FlightPredictorService:
             self.resolve_airport(dest_query),
         )
         distance_km = haversine_km(orig["lat"], orig["lon"], dest["lat"], dest["lon"])
+        if distance_km < 1.0:
+            raise FlightInputError(
+                f"Origin and destination both resolve to {orig['iata']} ({orig['city']}); pick two different airports."
+            )
         flight_hrs = estimate_flight_hours(distance_km)
+
+        selected_dep: datetime | None = None
+        if departure_time_iso:
+            try:
+                parsed = datetime.fromisoformat(departure_time_iso.strip().replace("Z", "+00:00"))
+            except ValueError:
+                raise FlightInputError(
+                    f"departure_time '{departure_time_iso}' is not an ISO 8601 timestamp (e.g. 2026-12-01T05:30:00Z)."
+                ) from None
+            if parsed.tzinfo is not None:
+                parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+            # Keep the minutes: zones such as India (UTC+5:30) put whole local hours on :30 UTC,
+            # and flooring to the UTC hour shifted the user's chosen time by 30 minutes.
+            selected_dep = parsed.replace(second=0, microsecond=0)
 
         orig_grid, dest_grid = await asyncio.gather(
             self.fetch_aviation_hourly_grid(orig["lat"], orig["lon"]),
@@ -622,19 +659,32 @@ class FlightPredictorService:
         )
 
         now_utc = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0, tzinfo=None)
-        if departure_time_iso:
-            parsed = datetime.fromisoformat(departure_time_iso.replace("Z", "+00:00"))
-            if parsed.tzinfo is not None:
-                parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
-            selected_dep = parsed.replace(minute=0, second=0, microsecond=0)
-        else:
+        orig_first, orig_last = self._grid_span(orig_grid)
+        dest_first, dest_last = self._grid_span(dest_grid)
+
+        def _covered(dep_dt: datetime, arr_dt: datetime) -> bool:
+            """True when both ends of the flight fall on hours the forecast actually covers."""
+            dep_hr = dep_dt.replace(minute=0)
+            arr_hr = arr_dt.replace(minute=0)
+            return max(now_utc, orig_first) <= dep_hr <= orig_last and dest_first <= arr_hr <= dest_last
+
+        def _arrival(dep_dt: datetime) -> datetime:
+            return dep_dt + timedelta(minutes=int(round(flight_hrs * 60)))
+
+        if selected_dep is None:
             selected_dep = now_utc + timedelta(hours=3)
+        elif not _covered(selected_dep, _arrival(selected_dep)):
+            latest = min(orig_last, dest_last - timedelta(minutes=int(round(flight_hrs * 60))))
+            raise FlightInputError(
+                "departure_time must be within the forecast window: between "
+                f"{now_utc.strftime('%Y-%m-%d %H:00')} and {latest.strftime('%Y-%m-%d %H:00')} UTC."
+            )
 
         artifacts = load_flight_ml_artifacts()
         ml_available = artifacts is not None
 
         def _score_slot(dep_dt: datetime) -> dict[str, Any]:
-            arr_dt = dep_dt + timedelta(minutes=int(round(flight_hrs * 60)))
+            arr_dt = _arrival(dep_dt)
             ow = self._nearest_hour_wx(orig_grid, dep_dt)
             dw = self._nearest_hour_wx(dest_grid, arr_dt)
             icao = self.evaluate_icao_rules(ow, dw, orig["iata"], dest["iata"])
@@ -667,6 +717,9 @@ class FlightPredictorService:
         slot_start = now_utc + timedelta(hours=1)
         for step in range(48):
             dt_slot = slot_start + timedelta(hours=step * 3)
+            if not _covered(dt_slot, _arrival(dt_slot)):
+                # Past the forecast's last hour: skip rather than reuse edge-hour weather.
+                continue
             ev = _score_slot(dt_slot)
             timeline.append({
                 "departure_utc": ev["dep_dt"].strftime("%Y-%m-%dT%H:%M:00Z"),
@@ -683,6 +736,8 @@ class FlightPredictorService:
                 "dest_cape_jkg": round(ev["dw"]["cape"], 0),
             })
 
+        if not timeline:
+            raise RuntimeError("Forecast window too short to score any departure slot.")
         sort_key = (lambda item: item["ml_probability_pct"]) if ml_available else (lambda item: item["icao_risk_pct"])
         best_slot = min(timeline, key=sort_key)
         worst_slot = max(timeline, key=sort_key)
