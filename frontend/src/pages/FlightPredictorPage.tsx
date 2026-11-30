@@ -137,7 +137,10 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
     data: liveTraffic,
     isFetching: liveTrafficLoading,
     refetch: refetchLiveTraffic,
-  } = useFlightLiveTraffic(data?.flight.origin.iata || queryParams.o, true);
+  // Use the submitted query, not data.flight.origin.iata: for places outside the
+  // airport registry the backend derives a display code from the city name
+  // (Denpasar -> "DEN"), which would resolve to a different, real airport.
+  } = useFlightLiveTraffic(queryParams.o, true);
 
   const submit = (o = origin, d = destination, t = depInput) => {
     setQueryParams({
@@ -152,7 +155,11 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
     if (!isNaN(dt.getTime())) {
       const localVal = toLocalDatetimeInput(dt);
       setDepInput(localVal);
-      setQueryParams({ o: origin.trim(), d: destination.trim(), t: dt.toISOString() });
+      // The slot belongs to the corridor on screen, not to whatever is half-typed
+      // in the From/To boxes, so reuse the submitted corridor and resync the inputs.
+      setOrigin(queryParams.o);
+      setDestination(queryParams.d);
+      setQueryParams({ o: queryParams.o, d: queryParams.d, t: dt.toISOString() });
     }
   };
 
