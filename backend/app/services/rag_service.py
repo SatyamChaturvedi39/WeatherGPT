@@ -20,6 +20,7 @@ from typing import Any
 import httpx
 from app.core.config import get_settings
 from app.services import departure
+from app.services.llm_text import strip_reasoning
 from app.services.weather import WeatherService
 from app.services.flight_predictor import FlightPredictorService, load_flight_ml_artifacts
 
@@ -1267,6 +1268,10 @@ class RAGService:
             content = str(turn.get("content", "")).strip()
             if role in ("user", "assistant") and content:
                 cleaned.append({"role": role, "content": content[:800]})
+        # The frontend's history opens with its canned assistant greeting. Gemini expects
+        # a conversation to start with a user turn, so drop leading assistant turns.
+        while cleaned and cleaned[0]["role"] == "assistant":
+            cleaned.pop(0)
         return cleaned
 
     async def _call_groq_llm(
@@ -1301,26 +1306,31 @@ class RAGService:
             ]))
             async with httpx.AsyncClient(timeout=12.0) as client:
                 for model_id in candidates:
-                    resp = await client.post(
-                        f"{settings.GROQ_BASE_URL}/chat/completions",
-                        headers={"Authorization": f"Bearer {api_key}"},
-                        json={
-                            "model": model_id,
-                            "messages": messages,
-                            "temperature": 0.2,
-                            "max_tokens": 650,
-                        },
-                    )
-                    if resp.status_code == 200:
+                    # One model timing out or erroring must not skip the remaining fallbacks.
+                    try:
+                        resp = await client.post(
+                            f"{settings.GROQ_BASE_URL}/chat/completions",
+                            headers={"Authorization": f"Bearer {api_key}"},
+                            json={
+                                "model": model_id,
+                                "messages": messages,
+                                "temperature": 0.2,
+                                "max_tokens": 650,
+                            },
+                        )
+                        if resp.status_code != 200:
+                            continue
                         data = resp.json()
-                        reply = (data["choices"][0]["message"].get("content") or "").strip()
-                        if reply:
-                            return {
-                                "reply": reply,
-                                "sources": sources,
-                                "provider": f"Groq ({model_id}, Grounded)",
-                                "detected_location": location,
-                            }
+                        reply = strip_reasoning(data["choices"][0]["message"].get("content") or "")
+                    except Exception:
+                        continue
+                    if reply:
+                        return {
+                            "reply": reply,
+                            "sources": sources,
+                            "provider": f"Groq ({model_id}, Grounded)",
+                            "detected_location": location,
+                        }
         except Exception:
             pass
         return None
@@ -1361,17 +1371,22 @@ class RAGService:
             async with httpx.AsyncClient(timeout=12.0) as client:
                 for model_id in candidates:
                     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent?key={api_key}"
-                    resp = await client.post(url, json={"contents": contents})
-                    if resp.status_code == 200:
+                    # One model timing out or erroring must not skip the remaining fallbacks.
+                    try:
+                        resp = await client.post(url, json={"contents": contents})
+                        if resp.status_code != 200:
+                            continue
                         data = resp.json()
-                        reply = (data["candidates"][0]["content"]["parts"][0].get("text") or "").strip()
-                        if reply:
-                            return {
-                                "reply": reply,
-                                "sources": sources,
-                                "provider": f"Google Gemini ({model_id}, Grounded)",
-                                "detected_location": location,
-                            }
+                        reply = strip_reasoning(data["candidates"][0]["content"]["parts"][0].get("text") or "")
+                    except Exception:
+                        continue
+                    if reply:
+                        return {
+                            "reply": reply,
+                            "sources": sources,
+                            "provider": f"Google Gemini ({model_id}, Grounded)",
+                            "detected_location": location,
+                        }
         except Exception:
             pass
         return None

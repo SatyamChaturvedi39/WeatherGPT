@@ -27,6 +27,7 @@ import httpx
 import numpy as np
 
 from app.core.config import get_settings
+from app.services.llm_text import strip_reasoning
 from app.services.weather import WeatherService
 
 settings = get_settings()
@@ -517,11 +518,13 @@ class FlightPredictorService:
             f"Hazards: {', '.join(icao['hazards'])}.\n{ml_line}\n"
             "Write a strict 2-sentence operational pilot/passenger weather advisory citing ONLY the numbers above."
         )
-        try:
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                groq_key = (settings.GROQ_API_KEY or "").strip()
-                if groq_key:
-                    for model_id in dict.fromkeys([settings.GROQ_MODEL, "qwen/qwen3.8-27b", "openai/gpt-oss-120b"]):
+        # Each model is tried on its own: a timeout or error on one (including every Groq
+        # model) must still let the remaining Groq and Gemini fallbacks run.
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            groq_key = (settings.GROQ_API_KEY or "").strip()
+            if groq_key:
+                for model_id in dict.fromkeys([settings.GROQ_MODEL, "qwen/qwen3.8-27b", "openai/gpt-oss-120b"]):
+                    try:
                         r = await client.post(
                             f"{settings.GROQ_BASE_URL}/chat/completions",
                             headers={"Authorization": f"Bearer {groq_key}"},
@@ -532,21 +535,26 @@ class FlightPredictorService:
                                 "max_tokens": 260,
                             },
                         )
-                        if r.status_code == 200:
-                            text = (r.json()["choices"][0]["message"].get("content") or "").strip()
-                            if text:
-                                return {"provider": f"Groq ({model_id})", "summary": text}
-                gemini_key = (settings.GEMINI_API_KEY or "").strip()
-                if gemini_key:
-                    for model_id in dict.fromkeys([settings.GEMINI_MODEL, "gemini-flash-lite-latest", "gemini-3-flash-preview"]):
-                        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent?key={gemini_key}"
+                        if r.status_code != 200:
+                            continue
+                        text = strip_reasoning(r.json()["choices"][0]["message"].get("content") or "")
+                    except Exception:
+                        continue
+                    if text:
+                        return {"provider": f"Groq ({model_id})", "summary": text}
+            gemini_key = (settings.GEMINI_API_KEY or "").strip()
+            if gemini_key:
+                for model_id in dict.fromkeys([settings.GEMINI_MODEL, "gemini-flash-lite-latest", "gemini-3-flash-preview"]):
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent?key={gemini_key}"
+                    try:
                         r = await client.post(url, json={"contents": [{"parts": [{"text": prompt}]}]})
-                        if r.status_code == 200:
-                            text = (r.json()["candidates"][0]["content"]["parts"][0].get("text") or "").strip()
-                            if text:
-                                return {"provider": f"Google Gemini ({model_id})", "summary": text}
-        except Exception:
-            pass
+                        if r.status_code != 200:
+                            continue
+                        text = strip_reasoning(r.json()["candidates"][0]["content"]["parts"][0].get("text") or "")
+                    except Exception:
+                        continue
+                    if text:
+                        return {"provider": f"Google Gemini ({model_id})", "summary": text}
         return None
 
     async def get_live_airport_traffic(self, origin_query: str) -> dict[str, Any]:

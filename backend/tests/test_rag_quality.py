@@ -113,6 +113,44 @@ def test_llm_callers_forward_conversation_history(monkeypatch):
     assert "What about 5pm?" in contents[2]["parts"][0]["text"]
 
 
+def test_history_drops_leading_assistant_greeting():
+    hist = [
+        {"role": "assistant", "content": "Hi! I'm WeatherGPT."},
+        {"role": "user", "content": "Will it rain?"},
+        {"role": "assistant", "content": "No."},
+    ]
+    cleaned = RAGService._clean_history(hist)
+    assert [t["role"] for t in cleaned] == ["user", "assistant"]
+
+
+def test_llm_fallback_continues_after_a_model_times_out(monkeypatch):
+    import asyncio
+
+    import httpx
+
+    calls: list[str] = []
+
+    class FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {"choices": [{"message": {"content": "<think>reasoning here</think>\nCarry a raincoat."}}]}
+
+    async def fake_post(self, url, **kwargs):
+        calls.append(kwargs["json"]["model"])
+        if len(calls) == 1:
+            raise httpx.ReadTimeout("slow primary model")
+        return FakeResp()
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    rag = RAGService()
+    rag.groq_api_key = "test-groq"
+    res = asyncio.run(rag._call_groq_llm("Rain?", "Temp: 25C", [], None))
+    assert len(calls) == 2
+    # Reasoning-model <think> blocks must not reach the user
+    assert res["reply"] == "Carry a raincoat."
+
+
 def test_koramangala_nandi_hills_tomorrow_4am_entity_time_and_eta():
     import asyncio
     rag = RAGService()

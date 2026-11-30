@@ -30,7 +30,8 @@ class Settings(BaseSettings):
     # Primary: Groq
     GROQ_API_KEY: str = ""
     GROQ_BASE_URL: str = "https://api.groq.com/openai/v1"
-    GROQ_MODEL: str = "qwen/qwen3.8-27b"
+    # Same default as .env.example. qwen/qwen3.8-27b stays in the fallback lists.
+    GROQ_MODEL: str = "llama-3.3-70b-versatile"
 
     # Fallback: Google Gemini Flash
     GEMINI_API_KEY: str = ""
