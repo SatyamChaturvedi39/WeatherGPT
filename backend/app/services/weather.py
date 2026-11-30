@@ -7,6 +7,7 @@ Handles all communication with the Open-Meteo API for:
 - Geocoding (location search)
 """
 
+import re
 import time
 from datetime import datetime, timezone
 from typing import Optional
@@ -823,6 +824,19 @@ class WeatherService:
     }
 
     # Regional landmarks whose generic names can confuse global geocoders
+    @classmethod
+    def match_landmark_with_suffix(cls, lower_q: str) -> dict | None:
+        """
+        Match a landmark key followed only by a region qualifier ("nandi hills, karnataka",
+        "kempegowda airport bangalore"). A plain substring test also matched other places
+        that merely contain the name, e.g. "kempegowda bus station" -> the airport 30 km away.
+        """
+        for key, lm in cls.GLOBAL_LANDMARKS.items():
+            pattern = rf"{re.escape(key)}(?:\s*,.*|\s+(?:bangalore|bengaluru|karnataka|india)\b.*)?"
+            if re.fullmatch(pattern, lower_q.strip()):
+                return lm
+        return None
+
     GLOBAL_LANDMARKS = {
         "nandi hills": {
             "name": "Nandi Hills",
@@ -915,10 +929,10 @@ class WeatherService:
                     "flood_risk": locality["flood_risk"],
                 }]
 
-        # Partial landmark match (e.g. "nandi hills, karnataka")
-        for key, lm in self.GLOBAL_LANDMARKS.items():
-            if key in lower_q:
-                return [{**lm}]
+        # Landmark with a region suffix (e.g. "nandi hills, karnataka")
+        lm = self.match_landmark_with_suffix(lower_q)
+        if lm is not None:
+            return [{**lm}]
 
         # Check partial locality match in Bangalore
         for key, locality in self.BANGALORE_MICROCLIMATES.items():
@@ -1077,7 +1091,9 @@ class WeatherService:
             ],
             "route_source": "circuity_fallback",
         }
-        self._cache[cache_key] = (now, out)
+        # Cache the estimate for only 60 s (the TTL check above is 30 min), so one
+        # slow or rate-limited OSRM call does not pin the route to it for half an hour.
+        self._cache[cache_key] = (now - 1800 + 60, out)
         return out
 
     async def sample_route_corridor(
