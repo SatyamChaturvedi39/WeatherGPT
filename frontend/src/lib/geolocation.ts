@@ -7,17 +7,38 @@ export interface Coords {
   longitude: number;
 }
 
-/** Ask the browser for GPS coordinates. Rejects if denied or unavailable. */
+/**
+ * Ask the browser for GPS coordinates. Rejects if denied, unavailable, or not
+ * answered within `timeoutMs`.
+ *
+ * The geolocation API's own `timeout` only starts once permission is granted,
+ * so a permission prompt the user ignores would otherwise leave this pending
+ * forever. A separate deadline covers the prompt too.
+ */
 export function getBrowserCoords(timeoutMs = 8000): Promise<Coords> {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
       reject(new Error('Geolocation not supported'));
       return;
     }
+    let settled = false;
+    const deadline = setTimeout(() => {
+      settled = true;
+      reject(new Error('Location request timed out'));
+    }, timeoutMs);
     navigator.geolocation.getCurrentPosition(
-      (pos) =>
-        resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
-      (err) => reject(err),
+      (pos) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(deadline);
+        resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(deadline);
+        reject(err);
+      },
       { timeout: timeoutMs, maximumAge: 300_000, enableHighAccuracy: false }
     );
   });
