@@ -228,6 +228,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onUseMyLocation, cur
 
       {/* 3. Monitored Saved Locations */}
       <Card
+        className="relative z-20"
         title="Monitored Locations"
         subtitle="Manage locations available in your quick-access switcher."
         headerAction={

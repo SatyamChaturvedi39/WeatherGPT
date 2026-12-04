@@ -204,6 +204,8 @@ def apply_isotonic_calibration(raw_prob: float, meta: dict[str, Any]) -> float:
 
 _opensky_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
+MAX_FLIGHT_BOOKING_DAYS = 45
+
 
 def _is_in_us_domain(lat: float, lon: float) -> bool:
     """Approximate bounding box of the contiguous US BTS hub network."""
@@ -269,47 +271,28 @@ class FlightPredictorService:
             "tz": m.get("timezone") or "UTC",
         }
 
-    async def fetch_aviation_hourly_grid(self, lat: float, lon: float) -> dict[str, dict[str, float]]:
-        """
-        Fetch 192 hours (past 24h + next 7 days UTC) of Open-Meteo aviation meteorology
-        for an airport coordinate with 15-minute TTL caching.
-        """
-        cache_key = f"avwx:{round(lat, 3)}:{round(lon, 3)}"
-        now = time.time()
-        if cache_key in _aviation_wx_cache:
-            c_ts, c_val = _aviation_wx_cache[cache_key]
-            if now - c_ts < 900:
-                return c_val
+    _AVIATION_HOURLY_FIELDS = [
+        "temperature_2m",
+        "dew_point_2m",
+        "relative_humidity_2m",
+        "precipitation",
+        "precipitation_probability",
+        "wind_speed_10m",
+        "wind_gusts_10m",
+        "cloud_cover_low",
+        "surface_pressure",
+        "visibility",
+        "cape",
+        "weather_code",
+    ]
 
-        params = {
-            "latitude": lat,
-            "longitude": lon,
-            "hourly": [
-                "temperature_2m",
-                "dew_point_2m",
-                "relative_humidity_2m",
-                "precipitation",
-                "precipitation_probability",
-                "wind_speed_10m",
-                "wind_gusts_10m",
-                "cloud_cover_low",
-                "surface_pressure",
-                "visibility",
-                "cape",
-                "weather_code",
-            ],
-            "past_days": 1,
-            "forecast_days": 7,
-            "timezone": "UTC",
-        }
-        client = WeatherService.get_http_client()
-        resp = await client.get(f"{settings.OPEN_METEO_BASE_URL}/forecast", params=params)
-        resp.raise_for_status()
-        WeatherService._api_calls_count += 1
-        hourly = resp.json().get("hourly", {})
+    @staticmethod
+    def _parse_hourly_grid(hourly: dict[str, Any], shift_days: int = 0) -> dict[str, dict[str, float]]:
+        """Parse Open-Meteo hourly arrays into a UTC-hour-keyed aviation feature dictionary."""
         times = hourly.get("time", [])
-
         grid: dict[str, dict[str, float]] = {}
+        delta = timedelta(days=shift_days) if shift_days else None
+
         for i, t_str in enumerate(times):
             def _val(key: str, default: float) -> float:
                 arr = hourly.get(key) or []
@@ -336,6 +319,9 @@ class FlightPredictorService:
                     roll_rain += float(arr_pr[k])
 
             iso_hr = t_str if len(t_str) == 16 else t_str[:16]
+            if delta is not None:
+                iso_hr = (datetime.fromisoformat(iso_hr) + delta).strftime("%Y-%m-%dT%H:00")
+
             grid[iso_hr] = {
                 "temperature_2m": temp,
                 "dew_point_2m": dew,
@@ -354,7 +340,67 @@ class FlightPredictorService:
                 "cape": max(0.0, min(6000.0, _val("cape", 0.0))),
                 "weather_code": _val("weather_code", 0.0),
             }
+        return grid
 
+    async def fetch_aviation_hourly_grid(self, lat: float, lon: float) -> dict[str, dict[str, float]]:
+        """
+        Fetch up to 16 days (past 24h + next 16 days UTC) of Open-Meteo aviation meteorology
+        for an airport coordinate with 15-minute TTL caching.
+        """
+        cache_key = f"avwx16:{round(lat, 3)}:{round(lon, 3)}"
+        now = time.time()
+        if cache_key in _aviation_wx_cache:
+            c_ts, c_val = _aviation_wx_cache[cache_key]
+            if now - c_ts < 900:
+                return c_val
+
+        params = {
+            "latitude": lat,
+            "longitude": lon,
+            "hourly": self._AVIATION_HOURLY_FIELDS,
+            "past_days": 1,
+            "forecast_days": 16,
+            "timezone": "UTC",
+        }
+        client = WeatherService.get_http_client()
+        resp = await client.get(f"{settings.OPEN_METEO_BASE_URL}/forecast", params=params)
+        resp.raise_for_status()
+        WeatherService._api_calls_count += 1
+        grid = self._parse_hourly_grid(resp.json().get("hourly", {}))
+        _aviation_wx_cache[cache_key] = (now, grid)
+        return grid
+
+    async def fetch_aviation_long_range_grid(
+        self, lat: float, lon: float, target_dep_utc: datetime
+    ) -> dict[str, dict[str, float]]:
+        """
+        For flight planning 16–45 days out (past the 16-day deterministic NWP limit),
+        fetch prior-year Open-Meteo Historical Forecast weather for the same calendar week
+        and map timestamps forward onto the target departure window.
+        """
+        ref_center = target_dep_utc - timedelta(days=365)
+        start_d = (ref_center - timedelta(days=3)).strftime("%Y-%m-%d")
+        end_d = (ref_center + timedelta(days=6)).strftime("%Y-%m-%d")
+        cache_key = f"avlr:{round(lat, 3)}:{round(lon, 3)}:{start_d}"
+        now = time.time()
+        if cache_key in _aviation_wx_cache:
+            c_ts, c_val = _aviation_wx_cache[cache_key]
+            if now - c_ts < 3600:
+                return c_val
+
+        params = {
+            "latitude": lat,
+            "longitude": lon,
+            "start_date": start_d,
+            "end_date": end_d,
+            "hourly": self._AVIATION_HOURLY_FIELDS,
+            "timezone": "UTC",
+        }
+        client = WeatherService.get_http_client()
+        resp = await client.get("https://historical-forecast-api.open-meteo.com/v1/forecast", params=params)
+        resp.raise_for_status()
+        WeatherService._api_calls_count += 1
+        grid = self._parse_hourly_grid(resp.json().get("hourly", {}), shift_days=365)
         _aviation_wx_cache[cache_key] = (now, grid)
         return grid
 
@@ -661,32 +707,57 @@ class FlightPredictorService:
             # and flooring to the UTC hour shifted the user's chosen time by 30 minutes.
             selected_dep = parsed.replace(second=0, microsecond=0)
 
-        orig_grid, dest_grid = await asyncio.gather(
-            self.fetch_aviation_hourly_grid(orig["lat"], orig["lon"]),
-            self.fetch_aviation_hourly_grid(dest["lat"], dest["lon"]),
-        )
-
         now_utc = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0, tzinfo=None)
-        orig_first, orig_last = self._grid_span(orig_grid)
-        dest_first, dest_last = self._grid_span(dest_grid)
-
-        def _covered(dep_dt: datetime, arr_dt: datetime) -> bool:
-            """True when both ends of the flight fall on hours the forecast actually covers."""
-            dep_hr = dep_dt.replace(minute=0)
-            arr_hr = arr_dt.replace(minute=0)
-            return max(now_utc, orig_first) <= dep_hr <= orig_last and dest_first <= arr_hr <= dest_last
+        max_allowed = now_utc + timedelta(days=MAX_FLIGHT_BOOKING_DAYS, hours=23)
 
         def _arrival(dep_dt: datetime) -> datetime:
             return dep_dt + timedelta(minutes=int(round(flight_hrs * 60)))
 
+        if selected_dep is not None:
+            if selected_dep.replace(minute=0) < now_utc or _arrival(selected_dep) > max_allowed:
+                raise FlightInputError(
+                    f"departure_time must be between now ({now_utc.strftime('%Y-%m-%d %H:00')} UTC) "
+                    f"and {MAX_FLIGHT_BOOKING_DAYS} days ahead ({max_allowed.strftime('%Y-%m-%d %H:00')} UTC)."
+                )
+
+        orig_grid, dest_grid = await asyncio.gather(
+            self.fetch_aviation_hourly_grid(orig["lat"], orig["lon"]),
+            self.fetch_aviation_hourly_grid(dest["lat"], dest["lon"]),
+        )
+        orig_first, orig_last = self._grid_span(orig_grid)
+        dest_first, dest_last = self._grid_span(dest_grid)
+
+        def _covered(dep_dt: datetime, arr_dt: datetime, o_f: datetime, o_l: datetime, d_f: datetime, d_l: datetime) -> bool:
+            """True when both ends of the flight fall on hours the active telemetry grid covers."""
+            dep_hr = dep_dt.replace(minute=0)
+            arr_hr = arr_dt.replace(minute=0)
+            return max(now_utc, o_f) <= dep_hr <= o_l and d_f <= arr_hr <= d_l
+
+        horizon_mode = "nwp_16d_forecast"
+        horizon_note = "Evaluated against live 16-day Open-Meteo hourly aviation forecast."
+
         if selected_dep is None:
             selected_dep = now_utc + timedelta(hours=3)
-        elif not _covered(selected_dep, _arrival(selected_dep)):
-            latest = min(orig_last, dest_last - timedelta(minutes=int(round(flight_hrs * 60))))
-            raise FlightInputError(
-                "departure_time must be within the forecast window: between "
-                f"{now_utc.strftime('%Y-%m-%d %H:00')} and {latest.strftime('%Y-%m-%d %H:00')} UTC."
-            )
+        elif not _covered(selected_dep, _arrival(selected_dep), orig_first, orig_last, dest_first, dest_last):
+            # Days 16–45: deterministic hourly NWP spans up to 16 days, so switch cleanly to prior-year analog
+            if _arrival(selected_dep) > dest_last:
+                orig_grid, dest_grid = await asyncio.gather(
+                    self.fetch_aviation_long_range_grid(orig["lat"], orig["lon"], selected_dep),
+                    self.fetch_aviation_long_range_grid(dest["lat"], dest["lon"], selected_dep),
+                )
+                orig_first, orig_last = self._grid_span(orig_grid)
+                dest_first, dest_last = self._grid_span(dest_grid)
+                horizon_mode = "long_range_climatology_analog"
+                horizon_note = (
+                    "Extended planning (>15 days): deterministic hourly weather forecasts extend 16 days ahead, "
+                    "so this departure uses prior-year Open-Meteo historical hourly weather for the exact same calendar week."
+                )
+            if not _covered(selected_dep, _arrival(selected_dep), orig_first, orig_last, dest_first, dest_last):
+                latest = min(orig_last, dest_last - timedelta(minutes=int(round(flight_hrs * 60))))
+                raise FlightInputError(
+                    "departure_time falls outside the available forecast coverage "
+                    f"({now_utc.strftime('%Y-%m-%d %H:00')} to {latest.strftime('%Y-%m-%d %H:00')} UTC)."
+                )
 
         artifacts = load_flight_ml_artifacts()
         ml_available = artifacts is not None
@@ -719,13 +790,16 @@ class FlightPredictorService:
                 "ml_out": ml_out,
             }
 
-        # Evaluate selected departure + 7-day 3-hourly departure window timeline (48 slots = 6 days ahead cleanly within grid)
+        # Scan 48 x 3h slots: anchored near now for near-term flights, or centered around selected_dep for further dates
         sel = _score_slot(selected_dep)
         timeline: list[dict[str, Any]] = []
-        slot_start = now_utc + timedelta(hours=1)
+        if selected_dep > now_utc + timedelta(days=4):
+            slot_start = max(now_utc + timedelta(hours=1), selected_dep.replace(minute=0) - timedelta(days=2))
+        else:
+            slot_start = now_utc + timedelta(hours=1)
         for step in range(48):
             dt_slot = slot_start + timedelta(hours=step * 3)
-            if not _covered(dt_slot, _arrival(dt_slot)):
+            if not _covered(dt_slot, _arrival(dt_slot), orig_first, orig_last, dest_first, dest_last):
                 # Past the forecast's last hour: skip rather than reuse edge-hour weather.
                 continue
             ev = _score_slot(dt_slot)
@@ -803,6 +877,8 @@ class FlightPredictorService:
             "status": "success",
             "ml_model_available": ml_available,
             "prediction_mode": "trained_ml" if ml_available else "icao_meteorological_rules",
+            "horizon_mode": horizon_mode,
+            "horizon_note": horizon_note,
             "ml_setup_notice": (
                 None
                 if ml_available

@@ -7,10 +7,39 @@ interface FlightLocationInputProps {
   id: string;
   label: string;
   value: string;
+  excludedValue?: string;
   placeholder: string;
   airports: AirportInfo[];
   onChange: (next: string) => void;
   onSelectValue?: (next: string) => void;
+}
+
+const CITY_EQUIV: Record<string, string> = {
+  bangalore: 'bengaluru',
+  bombay: 'mumbai',
+  madras: 'chennai',
+  calcutta: 'kolkata',
+  nyc: 'new york',
+};
+
+export function normalizePlaceKey(raw: string, airports: AirportInfo[]): { iata?: string; city: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { city: '' };
+  const paren = trimmed.match(/\(([A-Za-z]{3})\)/);
+  if (paren) {
+    const code = paren[1].toUpperCase();
+    const hub = airports.find((a) => a.iata.toUpperCase() === code);
+    return { iata: code, city: (hub?.city ?? trimmed.split('(')[0]).trim().toLowerCase() };
+  }
+  const upper = trimmed.toUpperCase();
+  if (/^[A-Z]{3}$/.test(upper)) {
+    const hub = airports.find((a) => a.iata.toUpperCase() === upper);
+    if (hub) return { iata: hub.iata, city: hub.city.toLowerCase() };
+  }
+  const base = trimmed.split(',')[0].trim().toLowerCase();
+  const canonicalCity = CITY_EQUIV[base] ?? base;
+  const hubByCity = airports.find((a) => a.city.toLowerCase() === canonicalCity || a.name.toLowerCase() === canonicalCity);
+  return { iata: hubByCity?.iata, city: canonicalCity };
 }
 
 interface GeoPlaceOption {
@@ -28,6 +57,7 @@ export const FlightLocationInput: React.FC<FlightLocationInputProps> = ({
   id,
   label,
   value,
+  excludedValue,
   placeholder,
   airports,
   onChange,
@@ -48,9 +78,14 @@ export const FlightLocationInput: React.FC<FlightLocationInputProps> = ({
     return () => document.removeEventListener('mousedown', onDocMouseDown);
   }, []);
 
+  const excluded = useMemo(
+    () => normalizePlaceKey(excludedValue ?? '', airports),
+    [excludedValue, airports]
+  );
+
   const hubMatches = useMemo<SuggestionItem[]>(() => {
     const q = value.trim().toLowerCase();
-    const list = q
+    const list = (q
       ? airports.filter(
           (a) =>
             a.city.toLowerCase().includes(q) ||
@@ -59,7 +94,12 @@ export const FlightLocationInput: React.FC<FlightLocationInputProps> = ({
             a.iata.toLowerCase().includes(q) ||
             `${a.city} (${a.iata})`.toLowerCase().includes(q),
         )
-      : airports;
+      : airports
+    ).filter((a) => {
+      if (excluded.iata && a.iata.toUpperCase() === excluded.iata) return false;
+      if (excluded.city && a.city.toLowerCase() === excluded.city) return false;
+      return true;
+    });
 
     return list.slice(0, 6).map((a) => ({
       kind: 'hub',
@@ -68,7 +108,7 @@ export const FlightLocationInput: React.FC<FlightLocationInputProps> = ({
       title: `${a.city} (${a.iata})`,
       subtitle: `${a.name} · ${a.country}`,
     }));
-  }, [airports, value]);
+  }, [airports, value, excluded]);
 
   useEffect(() => {
     const raw = value.trim();
@@ -104,7 +144,12 @@ export const FlightLocationInput: React.FC<FlightLocationInputProps> = ({
   const placeSuggestions = useMemo<SuggestionItem[]>(() => {
     const seenCities = new Set(hubMatches.map((h) => h.title.split(' (')[0].toLowerCase()));
     return geoMatches
-      .filter((g) => !seenCities.has(g.name.split(',')[0].trim().toLowerCase()))
+      .filter((g) => {
+        const city = g.name.split(',')[0].trim().toLowerCase();
+        if (seenCities.has(city)) return false;
+        if (excluded.city && (CITY_EQUIV[city] ?? city) === excluded.city) return false;
+        return true;
+      })
       .slice(0, 4)
       .map((g, idx) => ({
         kind: 'place',
@@ -113,7 +158,7 @@ export const FlightLocationInput: React.FC<FlightLocationInputProps> = ({
         title: g.name,
         subtitle: `City / region (${g.latitude.toFixed(1)}, ${g.longitude.toFixed(1)})`,
       }));
-  }, [geoMatches, hubMatches]);
+  }, [geoMatches, hubMatches, excluded]);
 
   const suggestions = [...hubMatches, ...placeSuggestions];
 
@@ -124,7 +169,7 @@ export const FlightLocationInput: React.FC<FlightLocationInputProps> = ({
   };
 
   return (
-    <div ref={containerRef} className="relative space-y-1">
+    <div ref={containerRef} className={`relative space-y-1 ${open ? 'z-50' : ''}`}>
       <label htmlFor={id} className="block text-xs text-text-secondary">
         {label}
       </label>
@@ -150,7 +195,7 @@ export const FlightLocationInput: React.FC<FlightLocationInputProps> = ({
         <div
           role="listbox"
           aria-label={`${label} suggestions`}
-          className="absolute left-0 right-0 top-full z-40 mt-1 max-h-64 overflow-y-auto rounded-card border border-border-default bg-app-surface py-1 shadow-lg"
+          className="absolute left-0 right-0 top-full z-50 mt-1 max-h-64 overflow-y-auto rounded-xl border border-border-default bg-app-surface py-1 shadow-floating"
         >
           {suggestions.map((s) => (
             <button

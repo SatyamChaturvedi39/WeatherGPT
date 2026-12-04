@@ -228,9 +228,13 @@ describe('RoutePage & FlightPredictorPage critical UX', () => {
 
     renderWithQuery(<FlightPredictorPage />);
 
-    // Initial departure picker is explicitly populated (never empty!)
+    // Initial departure picker is explicitly populated (never empty!) and allows >= 1 month ahead
     const dateInput = screen.getByLabelText(/Departure Date & Local Time/i) as HTMLInputElement;
     expect(dateInput.value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+    expect(dateInput.min).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+    expect(dateInput.max).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+    const diffDays = (new Date(dateInput.max).getTime() - new Date(dateInput.min).getTime()) / (24 * 3600 * 1000);
+    expect(diffDays).toBeGreaterThanOrEqual(30);
     expect(predictSpy).toHaveBeenCalledWith('Bengaluru (BLR)', 'New Delhi (DEL)', expect.stringContaining('Z'));
 
     await waitFor(() => {
@@ -245,5 +249,17 @@ describe('RoutePage & FlightPredictorPage critical UX', () => {
     await waitFor(() => {
       expect(predictSpy).toHaveBeenCalledWith('Bengaluru (BLR)', 'New Delhi (DEL)', '2026-11-29T14:00:00.000Z');
     });
+
+    // Destination suggestions exclude the currently chosen origin airport
+    const toInput = screen.getByLabelText(/To \(Place, City, or Airport Code\)/i) as HTMLInputElement;
+    fireEvent.change(toInput, { target: { value: '' } });
+    fireEvent.focus(toInput);
+    const toList = screen.getByRole('listbox', { name: /To .* suggestions/i });
+    expect(toList.textContent).not.toContain('Bengaluru (BLR)');
+
+    // Typing the same airport manually triggers an immediate validation guard and disables submit
+    fireEvent.change(toInput, { target: { value: 'BLR' } });
+    expect(screen.getByRole('alert')).toHaveTextContent(/cannot be the same/i);
+    expect(screen.getByRole('button', { name: /Predict Flight/i })).toBeDisabled();
   });
 });

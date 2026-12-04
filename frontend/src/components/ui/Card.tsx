@@ -18,7 +18,7 @@ export const Card: React.FC<CardProps> = ({
 }) => {
   return (
     <div
-      className={`bg-app-surface/85 backdrop-blur-md border border-border-subtle/90 rounded-2xl shadow-card p-5 sm:p-6 transition-colors duration-200 ${className}`}
+      className={`bg-app-surface/90 border border-border-subtle/90 rounded-2xl shadow-card p-5 sm:p-6 transition-colors duration-200 ${className}`}
       {...props}
     >
       {(title || headerAction) && (

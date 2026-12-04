@@ -179,11 +179,33 @@ class TestFlightPredictor:
 
     def test_predict_rejects_departure_outside_forecast_window(self, monkeypatch, tmp_path):
         self._use_fake_grid(monkeypatch, tmp_path)
-        for dep in ("2020-01-01T10:00:00Z", (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()):
+        for dep in ("2020-01-01T10:00:00Z", (datetime.now(timezone.utc) + timedelta(days=60)).isoformat()):
             r = client.get(
                 "/api/flight/predict", params={"origin": "BLR", "destination": "DEL", "departure_time": dep}
             )
             assert r.status_code == 422, dep
+
+    def test_predict_supports_one_month_ahead_climatology_analog(self, monkeypatch, tmp_path):
+        self._use_fake_grid(monkeypatch, tmp_path)
+        dep = (datetime.now(timezone.utc) + timedelta(days=32)).replace(minute=30, second=0, microsecond=0)
+
+        async def fake_long_range(self, lat, lon, target_dep):
+            grid = {}
+            base = target_dep.replace(minute=0, second=0, microsecond=0) - timedelta(days=3)
+            for offset in range(0, 216):
+                t = (base + timedelta(hours=offset)).strftime("%Y-%m-%dT%H:00")
+                grid[t] = next(iter(_fake_wx_grid().values()))
+            return grid
+
+        monkeypatch.setattr(FlightPredictorService, "fetch_aviation_long_range_grid", fake_long_range)
+        r = client.get(
+            "/api/flight/predict",
+            params={"origin": "BLR", "destination": "DEL", "departure_time": dep.strftime("%Y-%m-%dT%H:%M:00Z")},
+        )
+        assert r.status_code == 200
+        body = r.json()
+        assert body["horizon_mode"] == "long_range_climatology_analog"
+        assert len(body["timeline"]) > 0
 
     def test_predict_rejects_same_origin_and_destination(self, monkeypatch, tmp_path):
         self._use_fake_grid(monkeypatch, tmp_path)

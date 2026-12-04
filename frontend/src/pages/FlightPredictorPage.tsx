@@ -38,7 +38,7 @@ import {
   useFlightBenchmarks,
   useFlightLiveTraffic,
 } from '../hooks/useWeather';
-import { FlightLocationInput } from '../components/flight/FlightLocationInput';
+import { FlightLocationInput, normalizePlaceKey } from '../components/flight/FlightLocationInput';
 import {
   formatPrecipitation,
   formatTempDelta,
@@ -115,6 +115,11 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
   precipitationUnit = 'mm',
 }) => {
   const initialDep = useMemo(() => defaultDepartureInput(), []);
+  const minDepInput = useMemo(() => toLocalDatetimeInput(new Date()), []);
+  const maxDepInput = useMemo(
+    () => toLocalDatetimeInput(new Date(Date.now() + 45 * 24 * 3600 * 1000)),
+    []
+  );
   const [origin, setOrigin] = useState('Bengaluru (BLR)');
   const [destination, setDestination] = useState('New Delhi (DEL)');
   const [depInput, setDepInput] = useState(initialDep);
@@ -126,6 +131,28 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
   });
 
   const { data: airports } = useFlightAirports();
+
+  const validationError = useMemo(() => {
+    const a = normalizePlaceKey(origin, airports ?? []);
+    const b = normalizePlaceKey(destination, airports ?? []);
+    if (a.city && b.city && ((a.iata && b.iata && a.iata === b.iata) || a.city === b.city)) {
+      return 'Destination airport cannot be the same as origin airport.';
+    }
+    if (depInput.trim()) {
+      const parsed = new Date(depInput);
+      if (isNaN(parsed.getTime())) {
+        return 'Enter a valid departure date and local time.';
+      }
+      if (parsed.getTime() < Date.now() - 10 * 60 * 1000) {
+        return 'Departure time cannot be in the past.';
+      }
+      if (parsed.getTime() > Date.now() + 45 * 24 * 3600 * 1000) {
+        return 'Select a departure date within the next 45 days.';
+      }
+    }
+    return null;
+  }, [origin, destination, depInput, airports]);
+
   const { data, isFetching, isError, error, refetch } = useFlightPrediction(
     queryParams.o,
     queryParams.d,
@@ -143,6 +170,11 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
   } = useFlightLiveTraffic(queryParams.o, true);
 
   const submit = (o = origin, d = destination, t = depInput) => {
+    const a = normalizePlaceKey(o, airports ?? []);
+    const b = normalizePlaceKey(d, airports ?? []);
+    if (a.city && b.city && ((a.iata && b.iata && a.iata === b.iata) || a.city === b.city)) {
+      return;
+    }
     setQueryParams({
       o: o.trim(),
       d: d.trim(),
@@ -198,9 +230,9 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
       />
 
       {/* Search Bar */}
-      <Card>
+      <Card className="relative z-30">
         <form
-          className="grid gap-3 md:grid-cols-[1fr_auto_1fr_1.1fr_auto] md:items-end"
+          className="grid gap-3 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_auto] lg:items-end"
           onSubmit={(e) => {
             e.preventDefault();
             submit();
@@ -210,9 +242,10 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
             id="flight-origin"
             label="From (Place, City, or Airport Code)"
             value={origin}
+            excludedValue={destination}
             onChange={setOrigin}
             airports={airports ?? []}
-            placeholder="e.g. Bengaluru, Jaipur, Paris, DEL"
+            placeholder="e.g. Bengaluru, Jaipur, DEL"
           />
 
           <button
@@ -220,18 +253,20 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
             onClick={swap}
             title="Swap departure and arrival places"
             aria-label="Swap departure and arrival places"
-            className="mb-0.5 flex h-9 w-9 items-center justify-center rounded-btn border border-border-default bg-app-subtle text-text-secondary hover:text-text-primary"
+            className="flex h-9 items-center justify-center gap-1.5 rounded-btn border border-border-default bg-app-subtle px-3 text-xs text-text-secondary hover:text-text-primary lg:mb-0.5 lg:w-9 lg:px-0"
           >
             <ArrowLeftRight className="h-4 w-4" />
+            <span className="lg:hidden">Swap</span>
           </button>
 
           <FlightLocationInput
             id="flight-destination"
             label="To (Place, City, or Airport Code)"
             value={destination}
+            excludedValue={origin}
             onChange={setDestination}
             airports={airports ?? []}
-            placeholder="e.g. New Delhi, Goa, London, JFK"
+            placeholder="e.g. New Delhi, Goa, London"
           />
 
           <label className="space-y-1">
@@ -242,15 +277,28 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
               type="datetime-local"
               className={inputCls}
               value={depInput}
+              min={minDepInput}
+              max={maxDepInput}
               onChange={(e) => setDepInput(e.target.value)}
             />
           </label>
 
-          <Button type="submit" disabled={isFetching}>
+          <Button type="submit" disabled={isFetching || Boolean(validationError)}>
             {isFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plane className="h-4 w-4" />}
             Predict Flight
           </Button>
         </form>
+
+        {validationError ? (
+          <div role="alert" className="mt-2.5 flex items-center gap-2 rounded-btn border border-risk-high-border bg-risk-high-bg px-3 py-1.5 text-xs text-risk-high">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            <span>{validationError}</span>
+          </div>
+        ) : (
+          <p className="mt-2 text-2xs text-text-muted">
+            Select dates from today up to 45 days ahead (days 1–16 use live NWP forecasts; days 17–45 use prior-year seasonal weather).
+          </p>
+        )}
 
         <div className="mt-3 flex flex-wrap items-center gap-2 text-2xs text-text-muted">
           Quick corridors:
@@ -281,10 +329,13 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
       {/* Evaluated Flight Window Summary + Honest Model Mode Banner */}
       {data && (
         <div className="space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-card border border-border-subtle bg-app-surface/85 backdrop-blur-md px-4 py-3 text-xs shadow-card">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-border-subtle bg-app-surface/90 px-4 py-3 text-xs shadow-card">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="info" size="sm">Evaluated Departure Window</Badge>
+                {data.horizon_mode === 'long_range_climatology_analog' && (
+                  <Badge variant="risk-moderate" size="sm">Long-Range Seasonal Baseline (&gt;15d)</Badge>
+                )}
                 <span className="font-semibold text-text-primary">
                   {data.flight.origin.iata} → {data.flight.destination.iata}
                 </span>
@@ -297,6 +348,9 @@ export const FlightPredictorPage: React.FC<FlightPredictorPageProps> = ({
                 {' · '}Est. Arrival{' '}
                 <strong className="text-text-primary">{fmtAirportLocal(data.flight.arrival_utc, data.flight.destination.tz)}</strong>
               </div>
+              {data.horizon_note && data.horizon_mode === 'long_range_climatology_analog' && (
+                <div className="text-2xs text-text-muted">{data.horizon_note}</div>
+              )}
             </div>
             <a
               href={`https://www.google.com/travel/flights?q=Flights%20to%20${encodeURIComponent(data.flight.destination.city)}%20from%20${encodeURIComponent(data.flight.origin.city)}`}

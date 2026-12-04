@@ -23,7 +23,7 @@ export const StatTile: React.FC<StatTileProps> = ({
 }) => {
   if (loading) {
     return (
-      <div className="bg-app-surface/85 backdrop-blur-md border border-border-subtle/90 rounded-2xl p-4 sm:p-5 flex flex-col justify-between shadow-card">
+      <div className="bg-app-surface/90 border border-border-subtle/90 rounded-2xl p-4 sm:p-5 flex flex-col justify-between shadow-card">
         <div className="flex items-center justify-between text-text-muted mb-2">
           <span className="text-[11px] uppercase tracking-[0.11em] font-medium text-text-muted">{label}</span>
           {icon && (
@@ -46,7 +46,7 @@ export const StatTile: React.FC<StatTileProps> = ({
   const displayVal = value !== null && value !== undefined && value !== '' ? String(value) : '—';
 
   return (
-    <div className="bg-app-surface/85 backdrop-blur-md border border-border-subtle/90 rounded-2xl p-4 sm:p-5 flex flex-col justify-between shadow-card hover:border-border-default hover:-translate-y-0.5 transition-all duration-200">
+    <div className="bg-app-surface/90 border border-border-subtle/90 rounded-2xl p-4 sm:p-5 flex flex-col justify-between shadow-card hover:border-border-default hover:-translate-y-0.5 transition-all duration-200">
       <div className="flex items-center justify-between gap-2 text-text-muted mb-2">
         <span className="text-[11px] uppercase tracking-[0.11em] font-medium text-text-muted leading-snug">{label}</span>
         {icon && (

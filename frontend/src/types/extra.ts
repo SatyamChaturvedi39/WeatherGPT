@@ -364,6 +364,8 @@ export interface FlightPredictionResponse {
   status: string;
   ml_model_available: boolean;
   prediction_mode: 'trained_ml' | 'icao_meteorological_rules';
+  horizon_mode?: 'nwp_16d_forecast' | 'long_range_climatology_analog' | string;
+  horizon_note?: string;
   ml_setup_notice: string | null;
   flight: {
     origin: AirportInfo;
